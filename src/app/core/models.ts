@@ -34,6 +34,13 @@ export interface ScheduleSnapshot {
   weekEnd: string;
   sessions: ClassSession[];
   courses: Course[];
+  /** Calendar-day notices such as sports meetings and holidays, without invented class times. */
+  days?: ScheduleDay[];
+}
+
+export interface ScheduleDay {
+  date: string;
+  notices: string[];
 }
 
 export type AttendanceKind = 'absence' | 'tardy' | 'other';

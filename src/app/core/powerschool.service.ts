@@ -180,7 +180,7 @@ export class PowerSchoolService {
       throw new Error('The weekly schedule was not available for this account.');
     }
     const snapshot = parsePowerSchoolSchedule(week.text, matrix.text);
-    if (!snapshot.sessions.length) throw new Error('PowerSchool returned an empty or unsupported schedule.');
+    if (!snapshot.sessions.length && !snapshot.days?.length) throw new Error('PowerSchool returned an empty or unsupported schedule.');
     return snapshot;
   }
 

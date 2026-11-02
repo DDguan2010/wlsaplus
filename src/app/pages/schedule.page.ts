@@ -19,9 +19,13 @@ import { RoomMapDirective } from '../shared/room-map.directive';
             @for (day of days(); track day.date) {
               <section class="day-section"><div class="day-heading"><div><strong>{{ day.date | appDate:'EEEE' }}</strong><span>{{ day.date | appDate:'MMMM d' }}</span></div><span>{{ '{p0} classes' | t:{p0: (day.sessions.length)} }}</span></div>
                 <div class="session-list surface">
+                  @for (notice of day.notices; track notice) {
+                    <div class="day-notice"><span class="material-symbols-rounded" aria-hidden="true">event</span><div><span>{{ 'All day' | t }}</span><strong>{{ notice }}</strong></div></div>
+                  }
                   @for (session of day.sessions; track session.id) {
                     <div class="session-row"><div class="session-time"><strong>{{ session.startsAt | appDate:'HH:mm' }}</strong><span>{{ session.endsAt | appDate:'HH:mm' }}</span></div><span class="color-bar"></span><div class="session-main"><strong>{{ session.courseName }}</strong><span>{{ session.teacher || ('Teacher unavailable' | t) }}</span></div><div class="room"><button [appRoomMap]="session.room"><span class="material-symbols-rounded">location_on</span>{{ session.room || ('TBA' | t) }}</button></div></div>
                   }
+                  @if (!day.sessions.length && !day.notices.length) { <p class="day-empty">{{ 'No classes scheduled.' | t }}</p> }
                 </div>
               </section>
             } @empty { <div class="surface empty-state">{{ 'No schedule has been synced yet.' | t }}</div> }
@@ -31,6 +35,14 @@ import { RoomMapDirective } from '../shared/room-map.directive';
             <div class="week-matrix">
               <div class="matrix-corner"></div>
               @for (day of matrixDays(); track day.key) { <div class="matrix-header"><strong>{{ day.date | appDate:'EEEE' }}</strong><span>{{ day.date | appDate:'MMM d' }}</span></div> }
+              @if (hasDayNotices()) {
+                <div class="matrix-notice-label">{{ 'All day' | t }}</div>
+                @for (day of matrixDays(); track day.key) {
+                  <div class="matrix-day-notices" [attr.aria-label]="day.date | appDate:'EEEE, MMMM d'">
+                    @for (notice of day.notices; track notice) { <div class="matrix-notice">{{ notice }}</div> }
+                  </div>
+                }
+              }
               <div class="time-column" [style.height.px]="matrixHeight()">
                 @for (hour of hourMarks(); track hour) { <time [style.top.px]="lineTop(hour)">{{ hourLabel(hour) }}</time> }
               </div>
@@ -84,6 +96,7 @@ import { RoomMapDirective } from '../shared/room-map.directive';
     .layout-row { min-height: 48px; margin-bottom: 16px; display: flex; align-items: center; justify-content: space-between; gap: 12px; color: var(--app-muted); font-size: 13px; } .layout-row mat-button-toggle-group { margin: 0; } .layout-row .material-symbols-rounded { width: 18px; height: 18px; margin-right: 6px; font-size: 18px; }
     .day-section { margin-bottom: 28px; } .day-heading { display: flex; justify-content: space-between; align-items: end; margin: 0 2px 10px; color: var(--app-muted); font-size: 13px; } .day-heading div { display: flex; gap: 10px; align-items: baseline; } .day-heading strong { color: var(--app-text); font-size: 18px; }
     .session-list { overflow: hidden; } .session-row { min-height: 84px; padding: 14px 18px; display: grid; grid-template-columns: 62px 4px minmax(0,1fr) auto; align-items: center; gap: 16px; border-bottom: 1px solid var(--app-border); } .session-row:last-child { border: 0; }
+    .day-notice { display: flex; align-items: center; gap: 12px; padding: 16px 18px; border-bottom: 1px solid var(--app-border); background: var(--app-accent-soft); color: var(--app-accent); } .day-notice:last-child { border-bottom: 0; } .day-notice > .material-symbols-rounded { flex: 0 0 22px; font-size: 22px; } .day-notice > div { display: flex; min-width: 0; flex-direction: column; gap: 4px; } .day-notice strong { color: var(--app-text); font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; white-space: pre-line; } .day-notice div > span { font-size: 11px; } .day-empty { margin: 0; padding: 18px; color: var(--app-muted); font-size: 13px; }
     .session-time, .session-main { display: flex; flex-direction: column; gap: 4px; } .session-time { font-variant-numeric: tabular-nums; } .session-time span, .session-main span { color: var(--app-muted); font-size: 13px; } .color-bar { width: 4px; height: 48px; border-radius: 2px; background: var(--app-accent); }
     .session-main strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .room, .course-room { display: flex; align-items: center; gap: 5px; color: var(--app-muted); font-size: 13px; } .room .material-symbols-rounded, .course-room .material-symbols-rounded { font-size: 18px; }
     .course-grid { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 14px; } .course-card { position: relative; padding: 20px; min-width: 0; overflow: visible; } .course-icon { width: 42px; height: 42px; display: grid; place-items: center; background: var(--app-accent-soft); color: var(--app-accent); border-radius: 8px; font-weight: 700; }
@@ -92,6 +105,7 @@ import { RoomMapDirective } from '../shared/room-map.directive';
     .count-detail { position: absolute; z-index: 5; top: calc(100% + 10px); left: 50%; width: min(300px, calc(100vw - 48px)); padding: 12px 14px; transform: translateX(-50%); border: 1px solid var(--app-border); border-radius: 10px; background: var(--app-surface-raised); box-shadow: 0 8px 24px rgba(23,32,35,.18); color: var(--app-text); font-size: 12px; text-align: left; } .count-item:first-child .count-detail { left: 0; transform: none; } .count-item:last-child .count-detail { right: 0; left: auto; transform: none; } .count-detail strong { display: block; margin-bottom: 7px; font-size: 12px; } .count-detail ul { display: grid; gap: 7px; max-height: 180px; margin: 0; padding: 0; overflow: auto; list-style: none; } .count-detail li { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; padding-bottom: 6px; border-bottom: 1px solid var(--app-border); font-variant-numeric: tabular-nums; } .count-detail li:last-child { padding-bottom: 0; border-bottom: 0; } .count-detail li span:last-child { grid-column: 1 / -1; color: var(--app-muted); font-size: 11px; } .detail-date { color: var(--app-text); } .detail-empty { color: var(--app-muted); }
     .matrix-scroll { width: 100%; } .week-matrix { min-width: 1120px; display: grid; grid-template-columns: 76px repeat(7, minmax(150px, 1fr)); grid-template-rows: 62px auto; }
     .matrix-corner, .matrix-header { position: sticky; top: 0; z-index: 4; background: var(--app-surface-raised); border-bottom: 1px solid var(--app-border); } .matrix-corner { left: 0; z-index: 5; border-right: 1px solid var(--app-border); } .matrix-header { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; border-right: 1px solid var(--app-border); } .matrix-header strong { font-size: 13px; } .matrix-header span { color: var(--app-muted); font-size: 11px; }
+    .matrix-notice-label { position: sticky; left: 0; z-index: 3; display: flex; align-items: center; justify-content: center; border-right: 1px solid var(--app-border); border-bottom: 1px solid var(--app-border); background: var(--app-surface-raised); color: var(--app-muted); font-size: 11px; } .matrix-day-notices { min-width: 0; min-height: 44px; padding: 6px 4px; border-right: 1px solid var(--app-border); border-bottom: 1px solid var(--app-border); background: var(--app-surface); } .matrix-notice { margin-bottom: 4px; padding: 7px 8px; border-left: 3px solid var(--app-accent); border-radius: 4px; background: var(--app-accent-soft); color: var(--app-text); font-size: 12px; line-height: 1.4; overflow-wrap: anywhere; white-space: pre-line; } .matrix-notice:last-child { margin-bottom: 0; }
     .time-column { position: sticky; left: 0; z-index: 3; background: var(--app-surface); border-right: 1px solid var(--app-border); } .time-column time { position: absolute; right: 10px; color: var(--app-muted); font-size: 11px; font-variant-numeric: tabular-nums; transform: translateY(-7px); } .time-column time:first-child { transform: translateY(4px); }
     .matrix-day { position: relative; min-width: 0; border-right: 1px solid var(--app-border); background: var(--app-surface); } .hour-line { position: absolute; left: 0; right: 0; height: 1px; background: var(--app-border); }
     .matrix-session { position: absolute; left: 4px; right: 4px; z-index: 2; min-height: 26px; padding: 4px 7px; overflow: hidden; border: 0; border-left: 4px solid color-mix(in srgb, var(--app-accent) 75%, #000); border-radius: 5px; color: #172023; font-size: 10px; line-height: 12px; cursor: default; transition: min-height 120ms ease, box-shadow 120ms ease; }
@@ -114,11 +128,18 @@ export class SchedulePage {
   readonly selectedCourseDetail = signal<string | null>(null);
   private readonly pixelsPerMinute = 1.75;
   readonly days = computed(() => {
-    const groups = new Map<string, ClassSession[]>();
-    for (const session of this.store.schedule().sessions) {
-      const date = session.startsAt.slice(0, 10); groups.set(date, [...(groups.get(date) ?? []), session]);
+    const groups = new Map<string, { key: string; date: string; sessions: ClassSession[]; notices: string[] }>();
+    for (const day of this.store.schedule().days ?? []) {
+      groups.set(day.date, { key: day.date, date: `${day.date}T12:00:00`, sessions: [], notices: day.notices });
     }
-    return [...groups].map(([date, sessions]) => ({ date: `${date}T12:00:00`, sessions }));
+    for (const session of this.store.schedule().sessions) {
+      const key = this.localDateKey(new Date(session.startsAt));
+      if (!groups.has(key)) groups.set(key, { key, date: `${key}T12:00:00`, sessions: [], notices: [] });
+      groups.get(key)!.sessions.push(session);
+    }
+    return [...groups.values()].sort((a, b) => a.key.localeCompare(b.key)).map((day) => ({
+      ...day, sessions: day.sessions.sort((a, b) => a.startsAt.localeCompare(b.startsAt)),
+    }));
   });
   readonly courseStats = computed(() => {
     const now = Date.now(); const sessions = this.store.schedule().sessions;
@@ -154,15 +175,17 @@ export class SchedulePage {
   }
   closeCourseDetail(): void { this.selectedCourseDetail.set(null); this.hoveredCourseDetail.set(null); }
   readonly matrixDays = computed(() => {
-    const sessions = [...this.store.schedule().sessions].sort((a, b) => a.startsAt.localeCompare(b.startsAt));
-    const anchor = sessions[0] ? new Date(sessions[0].startsAt) : new Date();
+    const days = this.days();
+    const anchor = days[0] ? new Date(days[0].date) : new Date();
     const monday = new Date(anchor); monday.setHours(0, 0, 0, 0); monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7));
     return Array.from({ length: 7 }, (_, index) => {
       const date = new Date(monday); date.setDate(monday.getDate() + index);
       const key = this.localDateKey(date);
-      return { key, date, sessions: sessions.filter((session) => this.localDateKey(new Date(session.startsAt)) === key) };
+      const day = days.find((item) => item.key === key);
+      return { key, date, sessions: day?.sessions ?? [], notices: day?.notices ?? [] };
     });
   });
+  readonly hasDayNotices = computed(() => this.matrixDays().some((day) => day.notices.length > 0));
   readonly range = computed(() => {
     const sessions = this.store.schedule().sessions;
     if (!sessions.length) return { start: 8 * 60, end: 17 * 60 };

@@ -48,7 +48,7 @@ export class LocalStore {
   readonly progress = signal(this.read<ProgressSnapshot>('progress', EMPTY_PROGRESS));
   readonly todos = signal(this.readTodos());
   readonly settings = signal(this.readSettings());
-  readonly hasSchedule = computed(() => this.schedule().sessions.length > 0);
+  readonly hasSchedule = computed(() => this.schedule().sessions.length > 0 || !!this.schedule().days?.length);
   readonly hasProgress = computed(() => this.progress().courses.length > 0 || this.progress().syncedAt !== '');
 
   constructor() {

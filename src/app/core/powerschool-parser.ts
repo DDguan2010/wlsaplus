@@ -7,6 +7,7 @@ import type {
   CourseProgressDetails,
   ProgressCourseTerm,
   ProgressSnapshot,
+  ScheduleDay,
   ScheduleSnapshot,
 } from './models';
 
@@ -383,6 +384,81 @@ export function parsePowerSchoolCourseDetails(scoreHtml: string, assignmentJson:
   };
 }
 
+const SCHEDULE_DATE = /(?<!\d)(?:(\d{4})[-/](\d{1,2})[-/](\d{1,2})|(\d{1,2})[-/](\d{1,2})[-/](\d{4})|(\d{4})(\d{2})(\d{2}))(?!\d)/;
+
+function scheduleDate(value: string): string {
+  // attCell names attach the date to a word, so remove the known prefix first.
+  const match = value.replace(/^attCell/i, '').match(SCHEDULE_DATE);
+  if (!match) return '';
+  const year = Number(match[1] || match[6] || match[7]);
+  const month = Number(match[2] || match[5] || match[8]);
+  const day = Number(match[3] || match[4] || match[9]);
+  const parsed = new Date(year, month - 1, day);
+  return parsed.getFullYear() === year && parsed.getMonth() === month - 1 && parsed.getDate() === day
+    ? dateOnly(year, month, day) : '';
+}
+
+function parseScheduleDays(doc: Document): ScheduleDay[] {
+  const table = doc.querySelector<HTMLTableElement>('#tableStudentSchedMatrix');
+  if (!table) return [];
+  const days = new Map<string, ScheduleDay>();
+  const ensureDay = (date: string): ScheduleDay => {
+    if (!days.has(date)) days.set(date, { date, notices: [] });
+    return days.get(date)!;
+  };
+  const placements: { cell: HTMLTableCellElement; columns: number[]; header: boolean; date: string }[] = [];
+  const occupied: number[] = [];
+  const columns = new Map<number, string>();
+  const rows = Array.from(table.rows);
+  rows.forEach((row, rowIndex) => {
+    let column = 0;
+    for (const cell of Array.from(row.cells)) {
+      while ((occupied[column] ?? 0) > rowIndex) column++;
+      const cellColumns = Array.from({ length: cell.colSpan }, (_, offset) => column + offset);
+      const header = cell.tagName === 'TH' || cell.classList.contains('scheduleHeader');
+      const date = [cell.getAttribute('name'), cell.getAttribute('data-date'), cell.getAttribute('title'), header ? cell.textContent : '']
+        .map((value) => scheduleDate(value ?? '')).find(Boolean) ?? '';
+      if (date) {
+        ensureDay(date);
+        if (header) for (const index of cellColumns) columns.set(index, date);
+      }
+      placements.push({ cell, columns: cellColumns, header, date });
+      for (const index of cellColumns) occupied[index] = rowIndex + (cell.rowSpan || rows.length - rowIndex);
+      column += cell.colSpan;
+    }
+  });
+
+  for (const { cell, columns: cellColumns, header, date } of placements) {
+    const classes = Array.from(cell.classList);
+    const course = classes.some((name) => name.startsWith('scheduleClass'));
+    const timed = /\d{1,2}:\d{2}.*[-–].*\d{1,2}:\d{2}/.test(clean(cell.textContent));
+    // Ignore breaks, time-axis cells, and course details. A no-time course cell
+    // can still be a special day label supplied by PowerSchool.
+    if (!header && (timed || classes.some((name) => /^schedule(?:Break|Tick)/i.test(name)))) continue;
+    if (course && timed) continue;
+    const dates = date ? [date] : cellColumns.map((index) => columns.get(index)).filter((value): value is string => !!value);
+    if (!dates.length) continue;
+    const copy = cell.cloneNode(true) as Element;
+    copy.querySelectorAll('script, style, select, button, .screen_readers_only').forEach((element) => element.remove());
+    copy.querySelectorAll('p, div, li').forEach((element) => element.append('\n'));
+    const notices = elementLines(copy).map((line) => header
+      ? clean(line.replace(SCHEDULE_DATE, '').replace(/\b(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday|Mon|Tue|Wed|Thu|Fri|Sat|Sun)\b/gi, '').replace(/(?:星期|周)[一二三四五六日天]/g, '').replace(/^[\s,:：–-]+|[\s,:：–-]+$/g, ''))
+      : line).filter((line) => line && !/^(?:[-–—]+|N\/?A|Not available)$/i.test(line));
+    if (header && !notices.length) {
+      // Some PowerSchool skins put calendar-day information in the title only.
+      const label = clean((cell.getAttribute('title') ?? '').split(/\s[:：]\s/).slice(1).join(': '));
+      if (label && !/^(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)$/i.test(label)) notices.push(label);
+    }
+    for (const key of new Set(dates)) {
+      const day = ensureDay(key);
+      for (const notice of notices) {
+        if (!day.notices.some((saved) => saved.toLowerCase() === notice.toLowerCase())) day.notices.push(notice);
+      }
+    }
+  }
+  return [...days.values()].sort((left, right) => left.date.localeCompare(right.date));
+}
+
 export function parsePowerSchoolSchedule(weekHtml: string, matrixHtml: string): ScheduleSnapshot {
   const parser = new DOMParser();
   const weekDoc = parser.parseFromString(weekHtml, 'text/html');
@@ -430,12 +506,17 @@ export function parsePowerSchoolSchedule(weekHtml: string, matrixHtml: string): 
     });
 
   sessions.sort((a, b) => a.startsAt.localeCompare(b.startsAt));
-  const dates = sessions.map((session) => session.startsAt.slice(0, 10));
+  const days = parseScheduleDays(weekDoc);
+  const dates = [...days.map((day) => day.date), ...sessions.map((session) => {
+    const date = new Date(session.startsAt);
+    return dateOnly(date.getFullYear(), date.getMonth() + 1, date.getDate());
+  })].sort();
   return {
     syncedAt: new Date().toISOString(),
     weekStart: dates[0] ?? '',
     weekEnd: dates.at(-1) ?? '',
     sessions,
     courses,
+    days,
   };
 }

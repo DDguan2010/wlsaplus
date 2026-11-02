@@ -148,6 +148,8 @@ export const ZH_CN: Readonly<Record<string, string>> = {
   'Full schedule layout': '课程表布局',
   'Agenda': '日程',
   'Week Grid': '周视图',
+  'All day': '全天',
+  'No classes scheduled.': '当天没有安排课程。',
   '{p0} classes': '{p0} 节课',
   'No schedule has been synced yet.': '尚未同步课程表。',
   'No courses are available.': '暂无课程。',

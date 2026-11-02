@@ -28,6 +28,62 @@ describe('parsePowerSchoolSchedule', () => {
     expect(new Date(result.sessions[1].startsAt).getHours()).toBe(13);
     expect(result.sessions[1].room).toBe('');
   });
+
+  it('keeps an untimed special day in its date column across rowspans', () => {
+    const week = `<table id="tableStudentSchedMatrix">
+      <tr><th></th><th class="scheduleHeader">Monday<br>02-11-2026</th><th class="scheduleHeader">Tuesday<br>03-11-2026</th><th class="scheduleHeader">Friday<br>06-11-2026</th></tr>
+      <tr><td class="scheduleTickOdd" rowspan="2">08:00 AM</td><td class="scheduleClass1" name="attCell20261102" rowspan="2">Math<br>Teacher<br>5218<br>08:00 AM - 09:00 AM</td><td class="scheduleBreak"></td><td class="scheduleNotInSession" rowspan="2"><p>Sports meeting</p><span class="screen_readers_only">Not available</span></td></tr>
+      <tr><td class="scheduleBreak">Lunch</td></tr>
+    </table>`;
+    const result = parsePowerSchoolSchedule(week, '');
+    expect(result.days).toEqual([
+      { date: '2026-11-02', notices: [] },
+      { date: '2026-11-03', notices: [] },
+      { date: '2026-11-06', notices: ['Sports meeting'] },
+    ]);
+    expect(result.sessions).toHaveLength(1);
+    expect(result.weekEnd).toBe('2026-11-06');
+  });
+
+  it('preserves calendar labels from headers and deduplicates repeated notices', () => {
+    const result = parsePowerSchoolSchedule(`<table id="tableStudentSchedMatrix">
+      <tr><th class="scheduleHeader"><b>Friday<br>06-11-2026<br>Sports meeting</b></th><th class="scheduleHeader">星期六<br>2026/11/07<br>校园开放日</th></tr>
+      <tr><td class="scheduleNotInSession">Sports meeting</td><td class="scheduleNotInSession">校园开放日</td></tr>
+    </table>`, '');
+    expect(result.days).toEqual([
+      { date: '2026-11-06', notices: ['Sports meeting'] },
+      { date: '2026-11-07', notices: ['校园开放日'] },
+    ]);
+    expect(result).toMatchObject({ sessions: [], weekStart: '2026-11-06', weekEnd: '2026-11-07' });
+  });
+
+  it('uses dated untimed cells even when PowerSchool omits date headers', () => {
+    const result = parsePowerSchoolSchedule(`<table id="tableStudentSchedMatrix">
+      <tr><td class="scheduleClass1" name="attCell20261106">Sports meeting</td><td class="scheduleNoSchool" data-date="2026-11-07">Holiday</td></tr>
+    </table>`, '');
+    expect(result.days).toEqual([
+      { date: '2026-11-06', notices: ['Sports meeting'] },
+      { date: '2026-11-07', notices: ['Holiday'] },
+    ]);
+    expect(result.sessions).toEqual([]);
+  });
+
+  it('maps a shared calendar notice to all dates covered by its colspan', () => {
+    const result = parsePowerSchoolSchedule(`<table id="tableStudentSchedMatrix">
+      <tr><th>Monday<br>02-11-2026</th><th>Tuesday<br>03-11-2026</th></tr>
+      <tr><td class="scheduleNotInSession" colspan="2">School holiday</td></tr>
+    </table>`, '');
+    expect(result.days).toEqual([
+      { date: '2026-11-02', notices: ['School holiday'] },
+      { date: '2026-11-03', notices: ['School holiday'] },
+    ]);
+  });
+
+  it('rejects invalid calendar dates instead of creating a misleading holiday', () => {
+    const result = parsePowerSchoolSchedule(`<table id="tableStudentSchedMatrix"><tr><th>Friday<br>31-11-2026<br>Holiday</th></tr></table>`, '');
+    expect(result.days).toEqual([]);
+    expect(result).toMatchObject({ weekStart: '', weekEnd: '' });
+  });
 });
 
 describe('parsePowerSchoolProgress', () => {
