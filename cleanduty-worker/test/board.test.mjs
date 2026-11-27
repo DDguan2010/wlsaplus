@@ -2,7 +2,16 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { boardFixture, sessionId } from './fixture.mjs';
 import { schoolDay } from '../src/worker.js';
-import { studentIdentity } from '../src/auth.js';
+import { formatSchoolName, studentIdentity } from '../src/auth.js';
+
+test('formats the bilingual welcome name and preserves names without a complete English equivalent', () => {
+  assert.equal(formatSchoolName(' Ava 雨 Lin 林 '), 'Ava Lin');
+  assert.equal(formatSchoolName('Élodie&nbsp;O&#39;Neill'), "Élodie O'Neill");
+  assert.equal(formatSchoolName('李明'), '李明');
+  assert.equal(formatSchoolName('Ava 林'), 'Ava 林');
+  assert.equal(formatSchoolName('12345'), null);
+  assert.equal(formatSchoolName(''), null);
+});
 
 test('school date rolls over at Shanghai midnight and an anonymous home page has no identity', () => {
   assert.equal(schoolDay(Date.parse('2026-11-27T15:59:59Z')), '2026-11-27');
@@ -32,8 +41,10 @@ test('D1, KV and the Worker support the public board and authenticated contribut
   assert.equal(native.status, 200);
   const auth = await request('/session', 'POST', {}, null, { cookie: '__Host-wlsaplus_ps=' + sessionId });
   assert.equal(auth.status, 200);
-  const { token } = await auth.json(),
-    nativeToken = (await native.json()).token;
+  const { token, displayName } = await auth.json();
+  const { token: nativeToken, displayName: nativeName } = await native.json();
+  assert.equal(displayName, 'Ava Lin');
+  assert.equal(nativeName, displayName);
   // A minimal synthetic image container exercises dimensions and metadata removal.
   const source = Buffer.from(
     'ffd8ffe1000645584946ffc0000b080001000101011100ffda0008010100003f0000ffd9',
@@ -70,10 +81,15 @@ test('D1, KV and the Worker support the public board and authenticated contribut
   for (let i = 0; i < 2; i++)
     assert.equal((await (await request(old + '/likes', 'PUT', null, token)).json()).likes, 1);
   assert.equal((await (await request(old + '/likes', 'DELETE', null, token)).json()).likes, 0);
-  const reply = { body: 'Clean and tidy', nonce: crypto.randomUUID() };
+  const reply = { body: 'Clean and tidy', nonce: crypto.randomUUID(), author: 'Client supplied name' };
   for (let i = 0; i < 2; i++)
     assert.equal((await (await request(old + '/comments', 'POST', reply, token)).json()).comments, 1);
-  assert.equal((await (await request(old + '/comments')).json()).items[0].body, reply.body);
+  const published = (await (await request(old + '/comments')).json()).items[0];
+  assert.equal(published.body, reply.body);
+  assert.equal(published.author, displayName);
+  await db.prepare('INSERT INTO comments(day,class,actor,nonce,body,created) VALUES(?,?,?,?,?,?)')
+    .bind('2024-01-01', 1, 'legacy-actor', crypto.randomUUID(), 'Old comment', 0).run();
+  assert.equal((await (await request(old + '/comments')).json()).items[0].author, null);
   assert.equal((await request(old + '/comments', 'POST', reply)).status, 401);
   for (let i = 2; i <= 9; i++) {
     const date = '2024-01-0' + i;

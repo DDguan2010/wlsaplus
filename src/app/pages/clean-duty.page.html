@@ -1,8 +1,8 @@
 <main class="board">
   <header class="bar">
     <h1>{{ 'Clean Duty' | t }}</h1>
-    @if (api.user()) {
-      <span class="account"><span class="material-symbols-rounded">account_circle</span>{{ api.user() }}</span>
+    @if (api.user(); as user) {
+      <span class="account"><span class="material-symbols-rounded">account_circle</span>{{ user.displayName || ('Student' | t) }}</span>
     } @else {
       <div class="identity"><span>{{ 'Guest' | t }}</span><a class="button" routerLink="/connect" [queryParams]="{returnTo:'cleanduty'}">{{ 'Sign in' | t }}</a></div>
     }
@@ -76,14 +76,14 @@
         @if (p.note) { <p class="note">{{ p.note }}</p> }
         <button [attr.aria-pressed]="!!p.liked" [class.active]="p.liked" [disabled]="!api.user() || busy()" (click)="like(p)"><span class="material-symbols-rounded">favorite</span>{{ 'Like' | t }} · {{ p.likes }}</button>
         <h3>{{ 'Comments' | t }} · {{ p.comments }}</h3>
-        @if (api.user()) {
-          <form (ngSubmit)="comment()"><label class="field">{{ 'Add a comment' | t }}<textarea name="comment" [(ngModel)]="reply" maxlength="500" rows="2"></textarea></label>
+        @if (api.user(); as user) {
+          <form (ngSubmit)="comment()"><label class="field">{{ 'Comment as {name}' | t:{name: user.displayName || ('Student' | t)} }}<textarea name="comment" [(ngModel)]="reply" maxlength="500" rows="2"></textarea></label>
             <button class="primary" [disabled]="busy() || loadingComments() || !reply.trim()">{{ 'Post comment' | t }}</button></form>
         } @else {
           <a class="button" routerLink="/connect" [queryParams]="{returnTo:'cleanduty'}">{{ 'Sign in to participate' | t }}</a>
         }
         @for (item of comments(); track item.id) {
-          <div class="comment"><div><strong>{{ 'Student {id}' | t:{id:item.author} }}</strong><time>{{ item.created | appDate:'MMM d, HH:mm':'+0800' }}</time></div><p>{{ item.body }}</p></div>
+          <div class="comment"><div><strong>{{ item.author || ('Student' | t) }}</strong><time>{{ item.created | appDate:'MMM d, HH:mm':'+0800' }}</time></div><p>{{ item.body }}</p></div>
         } @empty { <p class="muted">{{ (loadingComments() ? 'Loading…' : 'No comments yet.') | t }}</p> }
         @if (older()) { <button [disabled]="loadingComments()" (click)="readComments(true)">{{ 'Earlier comments' | t }}</button> }
       }

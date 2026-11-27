@@ -9,7 +9,11 @@
     "deploy": "wrangler deploy"
   },
   "devDependencies": {
+    "esbuild": "^0.28.1",
     "miniflare": "5.20260831.0-alpha",
     "wrangler": "4.128.0"
+  },
+  "dependencies": {
+    "entities": "^8.1.0"
   }
 }

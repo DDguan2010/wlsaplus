@@ -1,4 +1,4 @@
-import { ApiError, getActor, startSession } from './auth.js';
+import { ApiError, getSession, startSession } from './auth.js';
 
 const PREFIX = '/api/cleanduty';
 const PHOTO_LIMIT = 512 * 1024;
@@ -211,7 +211,8 @@ async function route(req, env, ctx) {
   if (req.method === 'GET' && path.startsWith('/photos/') && UUID.test(path.slice(8)))
     return photoResponse(env, path.slice(8), req, ctx);
   if (path === '/session' && req.method === 'POST') return startSession(req, env, await readJson(req, 4096));
-  const actor = await getActor(req, env.DB);
+  const session = await getSession(req, env.DB);
+  const actor = session?.actor ?? null;
   if (path === '/feed' && req.method === 'GET') return feed(env.DB, url, actor);
   const match = path.match(/^\/posts\/(\d{4}-\d\d-\d\d)\/([1-4])(?:\/(likes|comments))?$/);
   if (!match) throw new ApiError(404, 'Not found.');
@@ -237,7 +238,7 @@ async function route(req, env, ctx) {
     const rows = (
       await db
         .prepare(
-          'SELECT id,substr(actor,1,8) AS author,body,created FROM comments WHERE day=? AND class=? AND id<? ORDER BY id DESC LIMIT 21',
+          'SELECT id,author_name AS author,body,created FROM comments WHERE day=? AND class=? AND id<? ORDER BY id DESC LIMIT 21',
         )
         .bind(day, group, before)
         .all()
@@ -248,10 +249,10 @@ async function route(req, env, ctx) {
     if (typeof body !== 'string' || !body.trim() || body.length > 500 || !UUID.test(nonce)) invalid();
     const insert = await db
       .prepare(
-        `INSERT OR IGNORE INTO comments(day,class,actor,nonce,body,created)
-      SELECT ?,?,?,?,?,? WHERE (SELECT count(*) FROM comments WHERE actor=? AND created>?)<10`,
+        `INSERT OR IGNORE INTO comments(day,class,actor,nonce,body,created,author_name)
+      SELECT ?,?,?,?,?,?,? WHERE (SELECT count(*) FROM comments WHERE actor=? AND created>?)<10`,
       )
-      .bind(day, group, actor, nonce, body.trim(), Date.now(), actor, Date.now() - 60000)
+      .bind(day, group, actor, nonce, body.trim(), Date.now(), session.displayName, actor, Date.now() - 60000)
       .run();
     if (
       !insert.meta.changes &&

@@ -87,7 +87,7 @@ try {
   await page.locator('button[type=submit]').click();
   await page
     .locator('.account')
-    .filter({ hasText: 'test-student' })
+    .filter({ hasText: 'Ava Lin' })
     .waitFor({ timeout: 10000 })
     .catch(async (e) => {
       throw new Error(
@@ -125,6 +125,7 @@ try {
   await dialog.locator('textarea').fill('Looks good');
   await dialog.getByRole('button', { name: '发表评论' }).click();
   await dialog.getByText('Looks good').waitFor();
+  assert.equal(await dialog.locator('.comment strong').innerText(), 'Ava Lin');
   assert.equal(await dialog.locator('img').evaluate((el) => el.naturalWidth), 1600);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   assert.equal(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth), true);

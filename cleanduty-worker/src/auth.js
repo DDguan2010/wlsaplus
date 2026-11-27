@@ -1,3 +1,5 @@
+import { decodeHTML } from 'entities';
+
 const WEB_ORIGIN = 'https://wlsap.02studio.xyz';
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 export class ApiError extends Error {
@@ -20,6 +22,28 @@ async function proxy(stub, path, body) {
   );
   if (!res.ok) throw new ApiError(res.status === 429 ? 429 : 502, 'PowerSchool is temporarily unavailable.');
   return res;
+}
+export function formatSchoolName(text) {
+  const name = decodeHTML(text).normalize('NFC').replace(/\s+/gu, ' ').trim();
+  if (!name || name.length > 160 || !/\p{L}/u.test(name)) return null;
+  // WLSA interleaves English and Chinese given/family names in the welcome banner.
+  const parts = name.split(' ');
+  const english = parts.filter(part => !/^\p{Script=Han}+$/u.test(part));
+  if (english.length !== parts.length && english.length >= 2 &&
+      english.every(part => /^[\p{Script=Latin}\p{M}'’.\-]+$/u.test(part))) return english.join(' ');
+  return name;
+}
+async function readProfile(response) {
+  const html = await response.text();
+  const identity = studentIdentity(html);
+  if (!identity) return null;
+  let name = '';
+  // The surrounding li contains a greeting and its title contains private sign-in details.
+  // Only the visible name span belongs in a public comment.
+  await new HTMLRewriter().on('#userName > span', {
+    text(chunk) { name += chunk.text; },
+  }).transform(new Response(html)).arrayBuffer();
+  return { identity, displayName: formatSchoolName(name) };
 }
 async function nativeIdentity(stub, username, password) {
   const fields = {};
@@ -44,7 +68,7 @@ async function nativeIdentity(stub, username, password) {
     credentialType: fields.credentialType || 'User Id and Password Credential',
     request_locale: fields.request_locale || '',
   });
-  return studentIdentity(await (await proxy(stub, '/guardian/home.html', form.toString())).text());
+  return readProfile(await proxy(stub, '/guardian/home.html', form.toString()));
 }
 export async function digest(value) {
   const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value));
@@ -78,35 +102,36 @@ export async function startSession(req, env, input) {
     throw new ApiError(429, 'Please try again in a minute.');
   const id = env.PS.idFromName(native ? crypto.randomUUID() : cookie);
   const stub = env.PS.get(id);
-  let identity;
+  let profile;
   if (native) {
     try {
-      identity = await nativeIdentity(stub, input.username, input.password);
+      profile = await nativeIdentity(stub, input.username, input.password);
     } finally {
       await stub.fetch('https://session.internal/logout', { method: 'POST' });
     }
   } else {
-    identity = studentIdentity(await (await proxy(stub, '/guardian/home.html')).text());
+    profile = await readProfile(await proxy(stub, '/guardian/home.html'));
   }
-  if (!identity) throw new ApiError(401, 'Sign in to PowerSchool.');
+  if (!profile) throw new ApiError(401, 'Sign in to PowerSchool.');
   // The DO namespace derives an opaque, stable account key. Never publish a school identifier.
-  const actor = env.PS.idFromName('clean-duty/student/' + identity).toString();
+  const actor = env.PS.idFromName('clean-duty/student/' + profile.identity).toString();
   const token = crypto.randomUUID();
   const expires = Date.now() + 30 * 60 * 1000;
-  await env.DB.prepare('INSERT INTO sessions VALUES(?,?,?)')
-    .bind(await digest(token), actor, expires)
-    .run();
-  return { token, expires };
+  const key = await digest(token);
+  const writes = [env.DB.prepare('INSERT INTO sessions(token,actor,expires) VALUES(?,?,?)').bind(key, actor, expires)];
+  if (profile.displayName) writes.push(env.DB.prepare('INSERT INTO session_names(token,display_name) VALUES(?,?)').bind(key, profile.displayName));
+  await env.DB.batch(writes);
+  return { token, expires, displayName: profile.displayName };
 }
-export async function getActor(req, db) {
+export async function getSession(req, db) {
   const auth = req.headers.get('authorization');
   if (!auth) return null;
   const token = auth.match(/^Bearer (.+)$/)?.[1];
   if (!uuid.test(token || '')) throw new ApiError(401, 'Sign in to PowerSchool.');
   const row = await db
-    .prepare('SELECT actor FROM sessions WHERE token=? AND expires>?')
+    .prepare('SELECT s.actor,n.display_name AS displayName FROM sessions s LEFT JOIN session_names n USING(token) WHERE s.token=? AND s.expires>?')
     .bind(await digest(token), Date.now())
     .first();
   if (!row) throw new ApiError(401, 'Sign in to PowerSchool.');
-  return row.actor;
+  return row;
 }

@@ -1,4 +1,5 @@
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
+import { build } from 'esbuild';
 import { readFile, readdir } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 
@@ -6,13 +7,14 @@ export const sessionId = '2bb5429b-a885-4cfb-93df-93601f088e75';
 export const origin = 'https://wlsap.02studio.xyz';
 export async function boardFixture() {
   const root = fileURLToPath(new URL('../src/', import.meta.url));
+  const bundle = await build({ entryPoints: [root + '/worker.js'], bundle: true, format: 'esm', write: false });
   const mf = new Miniflare(
     convertV4MiniflareOptions({
       workers: [
         {
           name: 'board',
           modulesRoot: root,
-          modules: ['worker.js', 'auth.js'].map((file) => ({ type: 'ESModule', path: root + '/' + file })),
+          modules: [{ type: 'ESModule', path: root + '/worker.js', contents: bundle.outputFiles[0].text }],
           compatibilityDate: '2026-09-01',
           kvNamespaces: ['PHOTOS'],
           d1Databases: ['DB'],
@@ -39,7 +41,7 @@ export async function boardFixture() {
           const validCookie=this.env.PS.idFromName('${sessionId}').equals(this.ctx.id);
           const form=new URLSearchParams(req.method==='POST' ? await req.text() : '');
           const loggedIn=validCookie || (form.get('pw')==='test-password' && form.get('serviceTicket')==='fixture');
-          return new Response(loggedIn ? '<a id="btnLogout" href="home.html?ac=logoff">Exit</a><a href="attendancedatesall.html?frn=00142&codes=x">0</a>' : '<input name="account">');
+          return new Response(loggedIn ? '<li id="userName" title="private sign-in details">Welcome, <span>Ava 雨 Lin 林</span></li><a id="btnLogout" href="home.html?ac=logoff">Exit</a><a href="attendancedatesall.html?frn=00142&codes=x">0</a>' : '<input name="account">');
         }
       } export default {fetch(){return new Response(null,{status:404})}}`,
         },
@@ -52,7 +54,7 @@ export async function boardFixture() {
     for (const file of (await readdir(directory)).sort()) {
       const migration = await readFile(new URL(file, directory), 'utf8');
       const statements = migration.match(
-        /CREATE TRIGGER[\s\S]*?\bEND;|(?:DROP TRIGGER|CREATE (?:TABLE|INDEX))[\s\S]*?;/gi,
+        /CREATE TRIGGER[\s\S]*?\bEND;|(?:DROP TRIGGER|ALTER TABLE|CREATE (?:TABLE|INDEX))[\s\S]*?;/gi,
       );
       await db.batch(statements.map((s) => db.prepare(s)));
     }
