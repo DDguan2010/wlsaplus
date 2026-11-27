@@ -11,6 +11,7 @@ import { PhoneReceiverService } from '../core/phone-receiver.service';
     <div class="page">
       <header class="page-header"><h1 class="page-title">{{ 'Tools' | t }}</h1></header>
       <section class="tool-list" [attr.aria-label]="'Available tools' | t">
+        <a class="tool-row surface" routerLink="/cleanduty"><span class="tool-icon material-symbols-rounded">cleaning_services</span><span><strong>{{ 'Clean Duty' | t }} <span class="beta">Beta</span></strong><small>{{ 'Pilot for A-level 2029, classes 1–4.' | t }}</small></span><span class="arrow material-symbols-rounded">chevron_right</span></a>
         <a class="tool-row surface" routerLink="/tools/map"><span class="tool-icon material-symbols-rounded">map</span><span><strong>{{ 'Map' | t }}</strong><small>{{ 'Find classrooms, buildings, and facilities on the WLSA campus.' | t }}</small></span><span class="arrow material-symbols-rounded">chevron_right</span></a>
         @if (platform.info.kind === 'android') { <button class="tool-row surface" (click)="receiver.open()"><span class="tool-icon material-symbols-rounded">phonelink</span><span><strong>{{ 'Connect to computer' | t }}</strong><small>{{ 'Phone control' | t }}</small></span><span class="arrow material-symbols-rounded">chevron_right</span></button> }
         @if (platform.info.kind !== 'web') { <a class="tool-row surface" routerLink="/tools/vpn"><span class="tool-icon material-symbols-rounded">vpn_lock</span><span><strong>VPN</strong><small>{{ 'Free VPN used for access to apps and websites blocked by school Wi-Fi. Sometimes unstable.' | t }}</small></span><span class="arrow material-symbols-rounded">chevron_right</span></a> }
@@ -20,6 +21,7 @@ import { PhoneReceiverService } from '../core/phone-receiver.service';
     </div>
   `,
   styles: `
+    .beta { display: inline-block; vertical-align: middle; margin-left: 5px; padding: 2px 7px; border-radius: 12px; background: var(--app-accent-soft); color: var(--app-accent); font-size: 11px; font-weight: 600; }
     button.tool-row { width: 100%; text-align: left; font: inherit; cursor: pointer; }
     .tool-list { display: grid; gap: 10px; } .tool-row { min-height: 92px; padding: 18px; display: grid; grid-template-columns: 48px minmax(0,1fr) 24px; align-items: center; gap: 16px; color: var(--app-text); text-decoration: none; }
     .tool-row:hover { border-color: color-mix(in srgb, var(--app-accent) 48%, var(--app-border)); background: color-mix(in srgb, var(--app-accent-soft) 28%, var(--app-surface)); }

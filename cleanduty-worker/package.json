@@ -1,0 +1,15 @@
+{
+  "name": "wlsaplus-cleanduty",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/board.test.mjs",
+    "test:mobile": "node test/mobile.mjs",
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "miniflare": "5.20260831.0-alpha",
+    "wrangler": "4.128.0"
+  }
+}

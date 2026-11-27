@@ -1,0 +1,37 @@
+name = "wlsaplus-cleanduty"
+main = "src/worker.js"
+compatibility_date = "2026-09-03"
+workers_dev = false
+routes = [{ pattern = "apiwlsaplus.02studio.xyz/api/cleanduty*", zone_name = "02studio.xyz" }]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "wlsaplus-cleanduty"
+database_id = "a3f4ff25-ccf0-4756-827d-4b0fd39bd177"
+
+[[kv_namespaces]]
+binding = "PHOTOS"
+id = "366f8f5fb1164fadafcd52a2bc3e7ff9"
+
+[[durable_objects.bindings]]
+name = "PS"
+class_name = "PowerSchoolSession"
+script_name = "apiwlsaplus"
+
+[[ratelimits]]
+name = "LOGINS"
+namespace_id = "29104"
+simple = { limit = 10, period = 60 }
+
+[triggers]
+crons = ["17 * * * *"]
+
+[[ratelimits]]
+name = "WRITES"
+namespace_id = "29105"
+simple = { limit = 8, period = 60 }
+
+[[ratelimits]]
+name = "SCHOOL_LOGINS"
+namespace_id = "29106"
+simple = { limit = 60, period = 60 }

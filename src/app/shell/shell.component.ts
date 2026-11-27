@@ -1,5 +1,5 @@
 import { TranslatePipe } from '../core/i18n.service';
-import { Component, OnInit, inject } from '@angular/core';
+import { Component, DestroyRef, OnInit, inject } from '@angular/core';
 import { Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { MatButtonModule } from '@angular/material/button';
 import { MatTooltipModule } from '@angular/material/tooltip';
@@ -92,6 +92,7 @@ import { NoticeService } from '../core/notice.service';
   `,
 })
 export class ShellComponent implements OnInit {
+  private readonly lifetime = inject(DestroyRef);
   private readonly store = inject(LocalStore);
   private readonly vault = inject(CredentialVault);
   private readonly router = inject(Router);
@@ -109,17 +110,16 @@ export class ShellComponent implements OnInit {
 
   async ngOnInit(): Promise<void> {
     const credentials = await this.vault.get();
-    if (!credentials) {
-      if (!this.store.hasSchedule() && sessionStorage.getItem('wlsaplus:offline') !== 'true') await this.router.navigateByUrl('/connect');
-      return;
-    }
+    if (!credentials || this.lifetime.destroyed) return;
     if (this.platform.info.supportsPowerSchool) {
       const refreshed = await this.refreshSchedule();
+      if (this.lifetime.destroyed) return;
       if (!refreshed && !this.store.hasSchedule() && this.platform.info.kind === 'web') {
         await this.router.navigateByUrl('/connect');
         return;
       }
-      window.setInterval(() => void this.refreshSchedule(), 15 * 60 * 1000);
+      const timer = window.setInterval(() => void this.refreshSchedule(), 15 * 60 * 1000);
+      this.lifetime.onDestroy(() => window.clearInterval(timer));
     }
   }
 

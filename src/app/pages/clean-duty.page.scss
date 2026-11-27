@@ -1,0 +1,320 @@
+:host {
+  display: block;
+}
+.board {
+  max-width: 980px;
+  margin: auto;
+  padding: max(18px, env(safe-area-inset-top)) clamp(16px, 4vw, 44px) 18px;
+}
+.bar,
+.section-head,
+.entry-head,
+.identity,
+.actions,
+.comment > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.bar {
+  padding-bottom: 20px;
+  border-bottom: 1px solid var(--app-border);
+}
+button,
+.button,
+.back,
+.account {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 500;
+}
+button,
+.button {
+  min-height: 38px;
+  padding: 6px 12px;
+  border: 1px solid var(--app-border);
+  border-radius: 8px;
+  background: var(--app-surface);
+  color: var(--app-text);
+  text-decoration: none;
+  cursor: pointer;
+}
+button:disabled {
+  opacity: 0.65;
+  cursor: default;
+}
+button:enabled:hover,
+.button:hover {
+  border-color: var(--app-accent);
+}
+.button,
+.primary,
+.active {
+  color: var(--app-on-accent);
+  background: var(--app-accent);
+  border-color: var(--app-accent);
+}
+.back,
+footer a {
+  color: var(--app-muted);
+  text-decoration: none;
+}
+.back:hover,
+footer a:hover {
+  color: var(--app-accent);
+}
+.account {
+  color: var(--app-accent);
+  overflow-wrap: anywhere;
+}
+.identity,
+.muted,
+.intro,
+.date,
+time {
+  color: var(--app-muted);
+}
+.identity,
+.date,
+time {
+  font-size: 13px;
+}
+h1,
+h2,
+h3,
+p {
+  margin: 0;
+}
+h1 {
+  font-size: clamp(32px, 5vw, 46px);
+  letter-spacing: -0.04em;
+  line-height: 1.1;
+  margin: 30px 0 8px;
+}
+.intro {
+  line-height: 1.5;
+  margin-bottom: 32px;
+}
+h2 {
+  font-size: 22px;
+  letter-spacing: -0.025em;
+}
+h3 {
+  font-size: 16px;
+}
+.section-head {
+  margin: 0 0 14px;
+}
+.date {
+  display: block;
+  margin-bottom: 5px;
+}
+.counter {
+  flex: none;
+  color: var(--app-accent);
+  background: var(--app-accent-soft);
+  border-radius: 20px;
+  padding: 6px 12px;
+  font-size: 13px;
+}
+.grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  align-items: start;
+}
+.entry {
+  min-width: 0;
+  padding: 16px;
+  background: var(--app-surface);
+  border: 1px solid var(--app-border);
+  border-radius: 12px;
+}
+.entry-head {
+  min-height: 38px;
+  margin-bottom: 12px;
+}
+.entry-head button,
+.actions button {
+  font-size: 13px;
+}
+.material-symbols-rounded {
+  font-size: 20px;
+}
+.empty {
+  min-height: 100px;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: center;
+  background: var(--app-surface-raised);
+  color: var(--app-muted);
+  border-radius: 7px;
+  font-size: 14px;
+}
+.empty .material-symbols-rounded {
+  font-size: 23px;
+}
+.photo {
+  background: var(--app-surface-raised);
+  width: 100%;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+}
+.photo img {
+  width: 100%;
+  aspect-ratio: 16/9;
+  object-fit: cover;
+}
+.note,
+.comment p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+.entry .note,
+.actions {
+  margin-top: 10px;
+}
+.actions {
+  justify-content: flex-start;
+  gap: 6px;
+}
+.history {
+  margin: 32px 0;
+}
+.history .muted,
+.history-date,
+.history > button {
+  margin-top: 16px;
+}
+.history-date {
+  margin-bottom: 9px;
+  color: var(--app-muted);
+  font-weight: 500;
+}
+footer {
+  border-top: 1px solid var(--app-border);
+  padding: 24px 0 max(16px, env(safe-area-inset-bottom));
+  text-align: center;
+}
+footer a {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+footer img {
+  width: 24px;
+  height: 24px;
+}
+dialog {
+  margin: auto;
+  width: min(530px, calc(100% - 28px));
+  max-height: 85dvh;
+  border: 1px solid var(--app-border);
+  border-radius: 14px;
+  background: var(--app-surface);
+  color: var(--app-text);
+  padding: 0;
+}
+dialog::backdrop {
+  background: rgb(0 0 0 / 48%);
+}
+.dialog-body {
+  display: grid;
+  gap: 16px;
+  padding: clamp(16px, 4vw, 24px);
+}
+.dialog-body .section-head {
+  margin: 0;
+}
+.dialog-body > button,
+.dialog-body .button {
+  justify-self: start;
+}
+.icon {
+  padding: 6px;
+  width: 38px;
+}
+.preview {
+  display: block;
+  width: 100%;
+  max-height: 54vh;
+  object-fit: contain;
+  background: var(--app-surface-raised);
+  border-radius: 8px;
+}
+.field {
+  display: grid;
+  gap: 7px;
+  font-size: 14px;
+  font-weight: 500;
+}
+input,
+textarea {
+  width: 100%;
+  color: var(--app-text);
+  background: var(--app-bg);
+  border: 1px solid var(--app-border);
+  border-radius: 7px;
+  padding: 10px;
+  font: inherit;
+}
+textarea {
+  resize: vertical;
+}
+form button {
+  margin-top: 8px;
+}
+.comment {
+  border-top: 1px solid var(--app-border);
+  padding-top: 12px;
+}
+.comment strong {
+  font-size: 13px;
+}
+.comment p {
+  margin-top: 4px;
+}
+.notice {
+  border-left: 3px solid var(--app-accent);
+  background: var(--app-accent-soft);
+  padding: 12px;
+  border-radius: 6px;
+  margin-bottom: 12px;
+}
+@media (max-width: 600px) {
+  .grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .bar {
+    padding-bottom: 12px;
+  }
+  h1 {
+    margin-top: 22px;
+  }
+  .intro {
+    margin-bottom: 24px;
+  }
+}
+@media (pointer: coarse) {
+  button,
+  .button,
+  .back {
+    min-height: 44px;
+  }
+  input,
+  textarea {
+    font-size: 16px;
+  }
+  .icon {
+    width: 44px;
+  }
+}

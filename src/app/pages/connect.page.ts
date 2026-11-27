@@ -1,7 +1,7 @@
 import { TranslatePipe } from '../core/i18n.service';
 import { Component, OnInit, inject, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
-import { Router } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { MatButtonModule } from '@angular/material/button';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
@@ -13,7 +13,7 @@ import { PhoneReceiverService } from '../core/phone-receiver.service';
 
 @Component({
   selector: 'app-connect-page',
-  imports: [TranslatePipe, ReactiveFormsModule, MatButtonModule, MatFormFieldModule, MatInputModule, MatProgressSpinnerModule],
+  imports: [TranslatePipe, RouterLink, ReactiveFormsModule, MatButtonModule, MatFormFieldModule, MatInputModule, MatProgressSpinnerModule],
   template: `
     <main class="connect-page">
       <section class="connect-panel">
@@ -34,6 +34,7 @@ import { PhoneReceiverService } from '../core/phone-receiver.service';
           @if (hasSaved()) { <button mat-button type="button" (click)="openCached()">{{ 'Open cached schedule' | t }}</button> }
           @if (!platform.info.supportsPowerSchool && !hasSaved()) { <button mat-button type="button" (click)="openCached()">{{ 'Continue offline' | t }}</button> }
         </form>
+        <a mat-button routerLink="/cleanduty">{{ 'Browse Clean Duty' | t }}</a>
         @if (platform.info.kind === 'android') { <button mat-stroked-button type="button" (click)="receiver.open()"><span class="material-symbols-rounded">phonelink</span>{{ 'Connect to computer' | t }}</button> }
       </section>
     </main>
@@ -55,6 +56,7 @@ export class ConnectPage implements OnInit {
   private readonly service = inject(PowerSchoolService);
   private readonly vault = inject(CredentialVault);
   private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
   readonly platform = inject(PlatformService);
   readonly receiver = inject(PhoneReceiverService);
   readonly loading = signal(false);
@@ -75,7 +77,10 @@ export class ConnectPage implements OnInit {
   async submit(): Promise<void> {
     if (this.form.invalid) return;
     this.loading.set(true); this.error.set('');
-    try { await this.service.connect(this.form.getRawValue()); await this.router.navigateByUrl('/'); }
+    try {
+      await this.service.connect(this.form.getRawValue());
+      await this.router.navigateByUrl(this.route.snapshot.queryParamMap.get('returnTo') === 'cleanduty' ? '/cleanduty' : '/');
+    }
     catch (error) { this.error.set(error instanceof Error ? error.message : 'Unable to connect.'); }
     finally { this.loading.set(false); }
   }

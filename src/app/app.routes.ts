@@ -1,5 +1,5 @@
 import { inject } from '@angular/core';
-import type { Routes } from '@angular/router';
+import { Router, type CanActivateChildFn, type Routes } from '@angular/router';
 import { ConnectPage } from './pages/connect.page';
 import { HomePage } from './pages/home.page';
 import { SchedulePage } from './pages/schedule.page';
@@ -13,14 +13,23 @@ import { VpnPage } from './pages/vpn.page';
 import { PhonePage } from './pages/phone.page';
 import { MapPage } from './pages/map.page';
 import { PlatformService } from './core/platform.service';
+import { CredentialVault } from './core/credential-vault.service';
+import { LocalStore } from './core/local-store.service';
 
 const windowsPhoneControlOnly = () => inject(PlatformService).info.supportsPhoneControl;
+const allowPublicTools: CanActivateChildFn = async (route) => {
+  if (route.routeConfig?.path === 'tools') return true;
+  const store = inject(LocalStore), vault = inject(CredentialVault), router = inject(Router);
+  if (store.hasSchedule() || sessionStorage.getItem('wlsaplus:offline') === 'true' || await vault.get()) return true;
+  return router.parseUrl('/connect');
+};
 
 export const routes: Routes = [
+  { path: 'cleanduty', loadComponent: () => import('./pages/clean-duty.page').then(m => m.CleanDutyPage) },
   { path: 'connect', component: ConnectPage },
   { path: 'widget/:type', component: WidgetPage },
   {
-    path: '', component: ShellComponent, children: [
+    path: '', component: ShellComponent, canActivateChild: [allowPublicTools], children: [
       { path: '', component: HomePage },
       { path: 'schedule', component: SchedulePage },
       { path: 'progress', component: ProgressPage },

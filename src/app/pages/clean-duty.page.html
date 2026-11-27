@@ -1,0 +1,94 @@
+<main class="board">
+  <header class="bar">
+    <a class="back" routerLink="/tools"><span class="material-symbols-rounded">arrow_back</span>{{ 'Tools' | t }}</a>
+    @if (api.user()) {
+      <span class="account"><span class="material-symbols-rounded">account_circle</span>{{ api.user() }}</span>
+    } @else {
+      <div class="identity"><span>{{ 'Guest' | t }}</span><a class="button" routerLink="/connect" [queryParams]="{returnTo:'cleanduty'}">{{ 'Sign in' | t }}</a></div>
+    }
+  </header>
+  <h1>{{ 'Clean Duty' | t }}</h1>
+  <p class="intro">{{ 'Pilot for A-level 2029, classes 1–4.' | t }}</p>
+  @if (error()) { <div class="notice" role="alert">{{ error() | t }} <button (click)="load()" [disabled]="loading()">{{ 'Refresh' | t }}</button></div> }
+  <section aria-labelledby="today-title">
+    <div class="section-head">
+      <div><span class="date">{{ today() | appDate:'fullDate' }}</span><h2 id="today-title">{{ 'Today’s check-ins' | t }}</h2></div>
+      <span class="counter">{{ '{n} of 4 posted' | t:{n:completed()} }}</span>
+    </div>
+    <div class="grid">
+      @for (group of groups; track group) {
+        <article class="entry">
+          <div class="entry-head"><h3>{{ 'AL29 · Class {n}' | t:{n:group} }}</h3>
+            @if (api.user() && (!selected() || selected()===group)) {
+              <button (click)="open(today(),group,'edit')" [disabled]="busy() || loading()">
+                <span class="material-symbols-rounded">{{ post(today(),group) ? 'edit' : 'add_a_photo' }}</span>{{ (post(today(),group) ? 'Edit check-in' : 'Add photo') | t }}
+              </button>
+            }
+          </div>
+          @if (post(today(),group); as p) {
+            <ng-container [ngTemplateOutlet]="entry" [ngTemplateOutletContext]="{$implicit:p}" />
+          } @else {
+            <div class="empty"><span class="material-symbols-rounded">image</span>{{ (loading() ? 'Loading…' : 'Awaiting a photo') | t }}</div>
+          }
+        </article>
+      }
+    </div>
+  </section>
+  <section aria-labelledby="history-title" class="history">
+    <h2 id="history-title">{{ 'Previous check-ins' | t }}</h2>
+    @for (day of history(); track day) {
+      <h3 class="history-date">{{ day | appDate:'fullDate' }}</h3>
+      <div class="grid">@for (group of groups; track group) {
+        @if (post(day,group); as p) {
+          <article class="entry"><div class="entry-head"><h3>{{ 'AL29 · Class {n}' | t:{n:group} }}</h3></div><ng-container [ngTemplateOutlet]="entry" [ngTemplateOutletContext]="{$implicit:p}" /></article>
+        }
+      }</div>
+    } @empty {
+      @if (!loading() && !error()) { <p class="muted">{{ 'Past check-ins will appear here.' | t }}</p> }
+    }
+    @if (next()) { <button (click)="load(true)" [disabled]="loading()">{{ 'Load earlier days' | t }}</button> }
+  </section>
+  <footer><a routerLink="/"><img src="icons/app-icon.svg" alt="">Powered By WLSAplus</a></footer>
+</main>
+
+<ng-template #entry let-p>
+  <button class="photo" (click)="open(p.day,p.class,'view')" [attr.aria-label]="'View check-in' | t"><img [src]="photo(p.photo)" [alt]="'AL29 · Class {n}' | t:{n:p.class}" loading="lazy"></button>
+  @if (p.note) { <p class="note">{{ p.note }}</p> }
+  <div class="actions">
+    <button [class.active]="p.liked" [attr.aria-pressed]="!!p.liked" [attr.aria-label]="'Like' | t" [disabled]="!api.user() || busy()" (click)="like(p)"><span class="material-symbols-rounded">favorite</span>{{ p.likes }}</button>
+    <button (click)="open(p.day,p.class,'view')" [attr.aria-label]="'Comments' | t"><span class="material-symbols-rounded">chat_bubble</span>{{ p.comments }}</button>
+  </div>
+</ng-template>
+
+<dialog #panel aria-labelledby="panel-title" (cancel)="busy() && $event.preventDefault()" (close)="active.set(null)">
+  @if (active(); as a) {
+    <div class="dialog-body">
+      <div class="section-head"><div><span class="date">{{ a.day | appDate:'fullDate' }}</span><h2 id="panel-title">{{ 'AL29 · Class {n}' | t:{n:a.group} }}</h2></div>
+        <button class="icon" [attr.aria-label]="'Close' | t" [disabled]="busy()" (click)="close()"><span class="material-symbols-rounded">close</span></button>
+      </div>
+      @if (modalError()) { <p class="notice" role="alert">{{ modalError() | t }}</p> }
+      @if (a.mode==='edit') {
+        <p class="muted">{{ 'Your first check-in selects your class for today. Photos and notes are public.' | t }}</p>
+        @if (draftPhoto() || current(); as preview) { <img class="preview" [src]="draftPhoto() ? 'data:image/jpeg;base64,'+draftPhoto() : photo(current()!.photo)" [alt]="'Check-in photo' | t"> }
+        <label class="field">{{ 'Check-in photo' | t }}<input type="file" accept="image/jpeg,image/png,image/webp,image/avif,image/heic,image/heif" [disabled]="busy()" (change)="choose($event)"></label>
+        <label class="field">{{ 'Note (optional)' | t }}<textarea [(ngModel)]="draftNote" rows="3" maxlength="500"></textarea></label>
+        <button class="primary" (click)="save()" [disabled]="!api.user() || busy() || (!current() && !draftPhoto())">{{ 'Save check-in' | t }}</button>
+      } @else if (current(); as p) {
+        <img class="preview" [src]="photo(p.photo)" [alt]="'Check-in photo' | t">
+        @if (p.note) { <p class="note">{{ p.note }}</p> }
+        <button [attr.aria-pressed]="!!p.liked" [class.active]="p.liked" [disabled]="!api.user() || busy()" (click)="like(p)"><span class="material-symbols-rounded">favorite</span>{{ 'Like' | t }} · {{ p.likes }}</button>
+        <h3>{{ 'Comments' | t }} · {{ p.comments }}</h3>
+        @if (api.user()) {
+          <form (ngSubmit)="comment()"><label class="field">{{ 'Add a comment' | t }}<textarea name="comment" [(ngModel)]="reply" maxlength="500" rows="2"></textarea></label>
+            <button class="primary" [disabled]="busy() || loadingComments() || !reply.trim()">{{ 'Post comment' | t }}</button></form>
+        } @else {
+          <a class="button" routerLink="/connect" [queryParams]="{returnTo:'cleanduty'}">{{ 'Sign in to participate' | t }}</a>
+        }
+        @for (item of comments(); track item.id) {
+          <div class="comment"><div><strong>{{ 'Student {id}' | t:{id:item.author} }}</strong><time>{{ item.created | appDate:'MMM d, HH:mm':'+0800' }}</time></div><p>{{ item.body }}</p></div>
+        } @empty { <p class="muted">{{ (loadingComments() ? 'Loading…' : 'No comments yet.') | t }}</p> }
+        @if (older()) { <button [disabled]="loadingComments()" (click)="readComments(true)">{{ 'Earlier comments' | t }}</button> }
+      }
+    </div>
+  }
+</dialog>
