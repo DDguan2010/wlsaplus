@@ -131,10 +131,14 @@ try {
   await dialog.getByRole('button', { name: '关闭', exact: true }).click();
   await page.reload();
   await page.getByText('Edited check-in').waitFor();
-  await page.getByRole('link', { name: '工具' }).click();
+  assert.equal(await page.getByRole('link', { name: '工具' }).count(), 0);
+  assert.equal(await page.getByText(/试运行/).count(), 0);
+  await page.goto(origin + '/#/tools');
   await page.locator('.notice-overlay button').click();
-  await page.locator('a.tool-row').filter({ hasText: 'Beta' }).click();
-  assert.equal(new URL(page.url()).pathname, '/cleanduty');
+  const lastTool = page.locator('.tool-list > :last-child');
+  assert.match(await lastTool.innerText(), /每日值日打卡\s*Beta/);
+  await lastTool.click();
+  await page.waitForURL(origin + '/cleanduty');
   await page.getByRole('link', { name: 'Powered By WLSAplus' }).click();
   await page.waitForURL(origin + '/#/');
   assert.deepEqual(errors, []);

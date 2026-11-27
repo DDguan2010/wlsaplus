@@ -1,14 +1,12 @@
 <main class="board">
   <header class="bar">
-    <a class="back" routerLink="/tools"><span class="material-symbols-rounded">arrow_back</span>{{ 'Tools' | t }}</a>
+    <h1>{{ 'Clean Duty' | t }}</h1>
     @if (api.user()) {
       <span class="account"><span class="material-symbols-rounded">account_circle</span>{{ api.user() }}</span>
     } @else {
       <div class="identity"><span>{{ 'Guest' | t }}</span><a class="button" routerLink="/connect" [queryParams]="{returnTo:'cleanduty'}">{{ 'Sign in' | t }}</a></div>
     }
   </header>
-  <h1>{{ 'Clean Duty' | t }}</h1>
-  <p class="intro">{{ 'Pilot for A-level 2029, classes 1–4.' | t }}</p>
   @if (error()) { <div class="notice" role="alert">{{ error() | t }} <button (click)="load()" [disabled]="loading()">{{ 'Refresh' | t }}</button></div> }
   <section aria-labelledby="today-title">
     <div class="section-head">

@@ -2,7 +2,6 @@
 export const ZH_CN: Readonly<Record<string, string>> = {
   "Clean Duty": "每日值日打卡",
   "Browse Clean Duty": "浏览每日值日打卡",
-  "Pilot for A-level 2029, classes 1–4.": "试运行 · 仅适用于 A-level 2029 届 1～4 班。",
   "Guest": "游客",
   "Sign in": "登录",
   "Today’s check-ins": "今日值日",
