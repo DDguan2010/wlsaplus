@@ -3,6 +3,8 @@
     <h1>{{ 'Clean Duty' | t }}</h1>
     @if (api.user(); as user) {
       <span class="account"><span class="material-symbols-rounded">account_circle</span>{{ user.displayName || ('Student' | t) }}</span>
+    } @else if (checkingAccount()) {
+      <mat-spinner diameter="24" [attr.aria-label]="'Checking sign-in status' | t" />
     } @else {
       <div class="identity"><span>{{ 'Guest' | t }}</span><a class="button" routerLink="/connect" [queryParams]="{returnTo:'cleanduty'}">{{ 'Sign in' | t }}</a></div>
     }
@@ -79,7 +81,7 @@
         @if (api.user(); as user) {
           <form (ngSubmit)="comment()"><label class="field">{{ 'Comment as {name}' | t:{name: user.displayName || ('Student' | t)} }}<textarea name="comment" [(ngModel)]="reply" maxlength="500" rows="2"></textarea></label>
             <button class="primary" [disabled]="busy() || loadingComments() || !reply.trim()">{{ 'Post comment' | t }}</button></form>
-        } @else {
+        } @else if (!checkingAccount()) {
           <a class="button" routerLink="/connect" [queryParams]="{returnTo:'cleanduty'}">{{ 'Sign in to participate' | t }}</a>
         }
         @for (item of comments(); track item.id) {

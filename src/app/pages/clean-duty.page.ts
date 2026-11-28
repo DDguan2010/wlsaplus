@@ -2,13 +2,14 @@ import { Component, ElementRef, OnDestroy, OnInit, computed, inject, signal, vie
 import { RouterLink } from '@angular/router';
 import { FormsModule } from '@angular/forms';
 import { NgTemplateOutlet } from '@angular/common';
+import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { CleanDutyService, DutyError, prepareDutyPhoto } from '../core/clean-duty.service';
 import type { DutyPost, DutyFeed, DutyThread, DutyComment } from '../core/clean-duty.service';
 import { LocalizedDatePipe, TranslatePipe } from '../core/i18n.service';
 
 const shanghaiDay = () => new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10);
 @Component({
-  imports: [RouterLink, FormsModule, NgTemplateOutlet, LocalizedDatePipe, TranslatePipe],
+  imports: [RouterLink, FormsModule, NgTemplateOutlet, LocalizedDatePipe, TranslatePipe, MatProgressSpinnerModule],
   providers: [CleanDutyService],
   templateUrl: './clean-duty.page.html',
   styleUrl: './clean-duty.page.scss',
@@ -29,6 +30,7 @@ export class CleanDutyPage implements OnInit, OnDestroy {
   readonly next = signal<string | null>(null);
   readonly selected = signal<number | null>(null);
   readonly loading = signal(true);
+  readonly checkingAccount = signal(true);
   readonly busy = signal(false);
   readonly error = signal('');
   readonly modalError = signal('');
@@ -53,12 +55,16 @@ export class CleanDutyPage implements OnInit, OnDestroy {
       if (!this.loading() && !this.busy() && !document.hidden && this.today() !== shanghaiDay())
         void this.load();
     }, 30000);
-    await this.load();
+    await Promise.all([this.load(), this.checkAccount()]);
+    if (this.api.user() && !this.destroyed) await this.load();
+  }
+  private async checkAccount() {
     try {
       await this.api.authenticate();
-      if (this.api.user() && !this.destroyed) await this.load();
     } catch (err) {
       if (!(err instanceof DutyError && err.status === 401)) this.report(err);
+    } finally {
+      this.checkingAccount.set(false);
     }
   }
   ngOnDestroy() {

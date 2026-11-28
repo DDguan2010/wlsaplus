@@ -109,32 +109,51 @@ export class CleanDutyService {
 }
 
 export async function prepareDutyPhoto(file: File): Promise<string> {
-  if (!/^image\/(jpeg|png|webp|avif|heic|heif)$/i.test(file.type) || file.size > 32 * 1024 * 1024)
-    throw new Error('Choose a photo your device can open, under 32 MB.');
+  const unsupported = 'Choose a photo your device can open.';
+  if (file.type && !/^image\/(jpeg|png|webp|avif|heic|heif)$/i.test(file.type)) throw new Error(unsupported);
+  const maxBytes = 512 * 1024;
+  const image = new Image();
   const url = URL.createObjectURL(file);
+  let bitmap: ImageBitmap | undefined;
   try {
-    const image = new Image();
-    image.src = url;
-    await image.decode().catch(() => {
-      throw new Error('Choose a photo your device can open, under 32 MB.');
+    await new Promise<void>((resolve, reject) => {
+      image.onload = () => resolve();
+      image.onerror = () => reject(new Error(unsupported));
+      image.src = url;
     });
+    const ratio = Math.min(1, 1600 / Math.max(image.naturalWidth, image.naturalHeight));
+    const width = Math.max(1, Math.round(image.naturalWidth * ratio));
+    const height = Math.max(1, Math.round(image.naturalHeight * ratio));
+    if (ratio < 1 && typeof createImageBitmap === 'function') {
+      // Let the decoder downsample large originals before drawing them on a phone.
+      bitmap = await createImageBitmap(file, { resizeWidth: width, resizeHeight: height, resizeQuality: 'high' })
+        .catch(() => undefined);
+    }
     const canvas = document.createElement('canvas');
     const ctx = canvas.getContext('2d');
     if (!ctx) throw new Error('This device could not prepare the photo.');
-    for (const max of [1600, 1400, 1200, 1024]) {
-      const scale = Math.min(1, max / Math.max(image.naturalWidth, image.naturalHeight));
-      canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
-      canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+    for (let scale = 1; ; scale *= 0.8) {
+      canvas.width = Math.max(1, Math.round(width * scale));
+      canvas.height = Math.max(1, Math.round(height * scale));
       ctx.fillStyle = 'white';
       ctx.fillRect(0, 0, canvas.width, canvas.height);
-      ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+      ctx.drawImage(bitmap ?? image, 0, 0, canvas.width, canvas.height);
       for (const quality of [0.86, 0.78, 0.7]) {
-        const encoded = canvas.toDataURL('image/jpeg', quality).split(',')[1];
-        if (encoded && encoded.length <= Math.floor((512 * 1024) / 3) * 4) return encoded;
+        const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/jpeg', quality));
+        if (!blob || blob.type !== 'image/jpeg') throw new Error('This device could not prepare the photo.');
+        if (blob.size <= maxBytes) {
+          return await new Promise<string>((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve((reader.result as string).split(',')[1]);
+            reader.onerror = () => reject(new Error('This device could not prepare the photo.'));
+            reader.readAsDataURL(blob);
+          });
+        }
       }
+      if (canvas.width === 1 && canvas.height === 1) throw new Error('This device could not prepare the photo.');
     }
-    throw new Error('The photo is too large.');
   } finally {
+    bitmap?.close();
     URL.revokeObjectURL(url);
   }
 }

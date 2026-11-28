@@ -72,6 +72,8 @@ test('D1, KV and the Worker support the public board and authenticated contribut
   );
   assert.equal(pendingRead.status, 200);
   assert.equal((await request(path, 'PUT', { photo: null, note: 'Edited', version: 1 }, token)).status, 200);
+  assert.equal((await request(path, 'PUT', { ...draft, version: 2 }, token)).status, 200);
+  assert.equal((await request('/photos/' + feed.posts[0].photo)).status, 404);
   assert.equal((await request('/posts/' + day + '/2', 'PUT', draft, token)).status, 409);
   assert.equal((await request(old, 'PUT', draft, token)).status, 409);
   await db

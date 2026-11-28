@@ -182,10 +182,17 @@ async function save(req, env, ctx, day, group, actor) {
   return { ok: true };
 }
 async function photoResponse(env, key, req, ctx) {
+  // A removed or replaced photo can still be present in KV or the edge cache.
+  const published = await env.DB.prepare('SELECT 1 FROM posts WHERE photo=?').bind(key).first();
+  if (!published) throw new ApiError(404, 'Photo not found.');
   const cache = globalThis.caches?.default;
   const cacheKey = new Request(new URL(PREFIX + '/photos/' + key, req.url));
   const cached = await cache?.match(cacheKey);
-  if (cached) return cached;
+  if (cached) {
+    const res = new Response(cached.body, cached);
+    res.headers.set('cache-control', 'no-store');
+    return res;
+  }
   let bytes = await env.PHOTOS.get(key, 'arrayBuffer');
   if (!bytes) {
     const pending = await env.DB.prepare('SELECT bytes FROM photo_queue WHERE photo=? AND bytes IS NOT NULL')
@@ -202,6 +209,7 @@ async function photoResponse(env, key, req, ctx) {
     },
   });
   if (cache) ctx.waitUntil(cache.put(cacheKey, res.clone()));
+  res.headers.set('cache-control', 'no-store');
   return res;
 }
 async function route(req, env, ctx) {

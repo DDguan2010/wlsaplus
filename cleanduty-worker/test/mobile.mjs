@@ -4,6 +4,8 @@ import { readFile } from 'node:fs/promises';
 import { join, extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, devices } from 'playwright';
+import sharp from 'sharp';
+import { randomFillSync } from 'node:crypto';
 import { boardFixture, sessionId, origin } from './fixture.mjs';
 
 const build = fileURLToPath(new URL('../../dist/wlsaplus/browser/', import.meta.url));
@@ -25,10 +27,16 @@ try {
     ),
   );
   const api = 'https://apiwlsaplus.02studio.xyz';
+  let finishSession;
+  const sessionGate = new Promise(resolve => { finishSession = resolve; });
+  let uploadedBytes = 0;
   await page.route('**/*', async (route) => {
     const req = route.request(),
       url = new URL(req.url());
     if (url.origin === api && url.pathname.startsWith('/api/cleanduty/')) {
+      if (url.pathname.endsWith('/session')) await sessionGate;
+      const photo = req.method() === 'PUT' ? req.postDataJSON()?.photo : null;
+      if (photo) uploadedBytes = Buffer.from(photo, 'base64').byteLength;
       const response = await mf.dispatchFetch(req.url(), {
         method: req.method(),
         headers: await req.allHeaders(),
@@ -85,6 +93,9 @@ try {
   await page.locator('input[formcontrolname=username]').fill('test-student');
   await page.locator('input[formcontrolname=password]').fill('test-password');
   await page.locator('button[type=submit]').click();
+  await page.getByRole('progressbar', { name: '正在加载登录信息' }).waitFor();
+  assert.equal(await page.getByRole('link', { name: '登录', exact: true }).count(), 0);
+  finishSession();
   await page
     .locator('.account')
     .filter({ hasText: 'Ava Lin' })
@@ -96,25 +107,20 @@ try {
       );
     });
   assert.equal(new URL(page.url()).pathname, '/cleanduty');
-  const jpeg = await page.evaluate(() => {
-    const canvas = document.createElement('canvas');
-    canvas.width = 2400;
-    canvas.height = 1200;
-    const ctx = canvas.getContext('2d');
-    ctx.fillStyle = 'white';
-    ctx.fillRect(0, 0, 2400, 1200);
-    ctx.font = '48px sans-serif';
-    ctx.fillStyle = 'black';
-    ctx.fillText('Clean Duty', 60, 90);
-    return canvas.toDataURL('image/jpeg').split(',')[1];
-  });
+  // A valid 12 MP image over the previous 32 MiB source limit.
+  const source = await sharp(randomFillSync(Buffer.alloc(4000 * 3000 * 3)), {
+    raw: { width: 4000, height: 3000, channels: 3 },
+  }).png({ compressionLevel: 0 }).toBuffer();
+  assert.ok(source.byteLength > 32 * 1024 * 1024);
   await page.getByRole('button', { name: '上传照片' }).nth(1).click();
   await page
     .locator('input[type=file]')
-    .setInputFiles({ name: 'classroom.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(jpeg, 'base64') });
+    .setInputFiles({ name: 'classroom.png', mimeType: 'image/png', buffer: source });
   await page.getByRole('dialog').locator('textarea').fill('Room checked');
   await page.getByRole('button', { name: '保存打卡' }).click();
   await page.getByText('Room checked').waitFor();
+  assert.ok(uploadedBytes > 0 && uploadedBytes <= 512 * 1024);
+  console.log('Photo compression (bytes):', source.byteLength, '->', uploadedBytes);
   await page.getByRole('button', { name: '修改打卡' }).click();
   await page.getByRole('dialog').locator('textarea').fill('Edited check-in');
   await page.getByRole('button', { name: '保存打卡' }).click();
@@ -126,7 +132,8 @@ try {
   await dialog.getByRole('button', { name: '发表评论' }).click();
   await dialog.getByText('Looks good').waitFor();
   assert.equal(await dialog.locator('.comment strong').innerText(), 'Ava Lin');
-  assert.equal(await dialog.locator('img').evaluate((el) => el.naturalWidth), 1600);
+  const width = await dialog.locator('img').evaluate((el) => el.naturalWidth);
+  assert.ok(width >= 1024 && width <= 1600);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   assert.equal(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth), true);
   await dialog.getByRole('button', { name: '关闭', exact: true }).click();
@@ -143,6 +150,7 @@ try {
   await page.getByRole('link', { name: 'Powered By WLSAplus' }).click();
   await page.waitForURL(origin + '/#/');
   assert.deepEqual(errors, []);
+  await page.unrouteAll({ behavior: 'wait' });
   console.log(
     'Mobile guest, real login UI with simulated PowerSchool, upload, edit, like, comment, image resolution, dark theme, language, Tools, refresh and footer passed.',
   );
