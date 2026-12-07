@@ -228,6 +228,12 @@ export interface PhoneStatus {
 export type VpnConnectionState = 'idle' | 'connecting' | 'connected' | 'disconnecting' | 'delegated' | 'error' | 'unavailable';
 export type VpnConnectionMode = 'full-tunnel';
 
+export interface VpnSubscription {
+  nodes: string[];
+  selected: string;
+  skipped: number;
+}
+
 export interface VpnStatus {
   state: VpnConnectionState;
   message: string;

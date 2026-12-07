@@ -15,6 +15,10 @@ function buildShadowsocksOutbound(profile) {
 }
 
 function buildVpnConfig(profile, mode, proxyPort) {
+  return buildTunnelConfig(buildShadowsocksOutbound(profile), mode, proxyPort);
+}
+
+function buildTunnelConfig(outbound, mode, proxyPort, platform = process.platform) {
   if (!VPN_CONNECTION_MODES.has(mode)) throw new Error(`Unsupported VPN mode: ${mode}`);
   if (!Number.isInteger(proxyPort) || proxyPort < 1 || proxyPort > 65_535) throw new Error('Invalid local proxy port.');
 
@@ -22,8 +26,8 @@ function buildVpnConfig(profile, mode, proxyPort) {
   const config = {
     log: { level: 'warn', timestamp: true },
     inbounds: [mixedInbound],
-    outbounds: [buildShadowsocksOutbound(profile)],
-    route: { auto_detect_interface: true, final: 'wlsaplus-relay' },
+    outbounds: [outbound],
+    route: { auto_detect_interface: true, final: outbound.tag },
   };
 
   if (mode === 'full-tunnel') {
@@ -35,7 +39,7 @@ function buildVpnConfig(profile, mode, proxyPort) {
         server_port: 443,
         path: '/dns-query',
         tls: { enabled: true, server_name: 'cloudflare-dns.com' },
-        detour: 'wlsaplus-relay',
+        detour: outbound.tag,
       }],
       final: 'tunnel-dns',
       strategy: 'ipv4_only',
@@ -43,7 +47,7 @@ function buildVpnConfig(profile, mode, proxyPort) {
     config.inbounds.unshift({
       type: 'tun',
       tag: 'full-tunnel',
-      interface_name: 'WLSAPlus',
+      ...(platform === 'darwin' ? {} : { interface_name: 'WLSAPlus' }),
       address: ['172.19.0.1/30', 'fdfe:dcba:9876::1/126'],
       mtu: 1500,
       auto_route: true,
@@ -62,4 +66,4 @@ function buildVpnConfig(profile, mode, proxyPort) {
   return config;
 }
 
-module.exports = { VPN_CONNECTION_MODES, buildVpnConfig };
+module.exports = { VPN_CONNECTION_MODES, buildVpnConfig, buildTunnelConfig };

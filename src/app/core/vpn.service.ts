@@ -1,7 +1,7 @@
 import { Injectable, inject, signal } from '@angular/core';
 import { PlatformService } from './platform.service';
 import { WlsaTools } from './native-tools';
-import type { VpnConnectionMode, VpnStatus } from './models';
+import type { VpnConnectionMode, VpnStatus, VpnSubscription } from './models';
 import { VPN_SOURCES, vpnSource } from './vpn-sources';
 
 const IDLE: VpnStatus = { state: 'idle', message: 'Ready', connectedAt: null, mode: 'unavailable' };
@@ -13,11 +13,15 @@ export class VpnService {
   readonly mode = signal<VpnConnectionMode>(this.readMode());
   readonly sources = VPN_SOURCES;
   readonly sourceId = signal<string>(this.readSource());
+  readonly subscription = signal<VpnSubscription>({ nodes: [], selected: '', skipped: 0 });
+  readonly editing = signal(false);
+  readonly subscriptionError = signal('');
 
   constructor() {
     if (window.wlsaplus) {
       void window.wlsaplus.vpn.status().then((status) => this.applyStatus(status));
       window.wlsaplus.vpn.onStatus((status) => this.applyStatus(status));
+      if (this.platform.info.supportsVpn) void this.updateSubscription(() => window.wlsaplus!.vpn.subscription());
     } else if (this.platform.info.kind === 'android') {
       this.status.set({ ...IDLE, mode: 'external-client', message: 'Ready to open a compatible VPN client.' });
     }
@@ -41,7 +45,7 @@ export class VpnService {
     if (this.platform.info.kind === 'android') {
       this.status.set({ ...this.status(), state: 'connecting', message: 'Opening VPN client...' });
       try {
-        const source = vpnSource(this.sourceId());
+        const source = vpnSource('relay');
         const url = `${source.endpoint}?format=clash&protocol=2`;
         await WlsaTools.importVpn({ url, name: source.name });
         this.status.set({ state: 'delegated', message: `${source.name} opened in your VPN client.`, connectedAt: null, mode: 'external-client', sourceId: source.id });
@@ -61,6 +65,31 @@ export class VpnService {
     const source = vpnSource(sourceId);
     this.sourceId.set(source.id);
     localStorage.setItem('wlsaplus:vpn-source', source.id);
+    if (this.status().state === 'error') this.status.set({ ...IDLE, mode: this.mode() });
+  }
+
+  async importSubscription(url?: string): Promise<boolean> {
+    return this.updateSubscription(() => window.wlsaplus!.vpn.importSubscription(url));
+  }
+
+  async selectNode(node: string): Promise<void> {
+    await this.updateSubscription(() => window.wlsaplus!.vpn.selectNode(node));
+  }
+
+  private async updateSubscription(request: () => Promise<VpnSubscription>): Promise<boolean> {
+    if (this.editing()) return false;
+    this.editing.set(true);
+    this.subscriptionError.set('');
+    try {
+      this.subscription.set(await request());
+      return true;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Could not load the subscription.';
+      this.subscriptionError.set(message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, ''));
+      return false;
+    } finally {
+      this.editing.set(false);
+    }
   }
 
   async restartElevated(): Promise<void> {
@@ -76,6 +105,7 @@ export class VpnService {
   private applyStatus(status: VpnStatus): void {
     this.status.set(status);
     if (status.state !== 'idle' && status.mode === 'full-tunnel') this.mode.set(status.mode);
+    if (status.sourceId && ['connecting', 'connected'].includes(status.state)) this.sourceId.set(vpnSource(status.sourceId).id);
   }
 
   private readMode(): VpnConnectionMode {
@@ -83,6 +113,6 @@ export class VpnService {
   }
 
   private readSource(): string {
-    return vpnSource('relay').id;
+    return this.platform.info.kind === 'electron' ? vpnSource(localStorage.getItem('wlsaplus:vpn-source') || '').id : 'relay';
   }
 }

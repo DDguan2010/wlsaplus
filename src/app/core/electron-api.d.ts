@@ -11,6 +11,7 @@ import type {
   UpdateStatus,
   VpnConnectionMode,
   VpnStatus,
+  VpnSubscription,
 } from './models';
 
 declare global {
@@ -45,6 +46,9 @@ declare global {
         setSettings(value: DesktopCardSettings): Promise<void>;
       };
       vpn: {
+        subscription(): Promise<VpnSubscription>;
+        importSubscription(url?: string): Promise<VpnSubscription>;
+        selectNode(name: string): Promise<VpnSubscription>;
         status(): Promise<VpnStatus>;
         connect(mode: VpnConnectionMode, sourceId?: string): Promise<VpnStatus>;
         disconnect(): Promise<VpnStatus>;

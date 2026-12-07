@@ -23,6 +23,9 @@ contextBridge.exposeInMainWorld('wlsaplus', {
     setSettings: (value) => ipcRenderer.invoke('cards:set-settings', value),
   },
   vpn: {
+    subscription: () => ipcRenderer.invoke('vpn:subscription'),
+    importSubscription: (url) => ipcRenderer.invoke('vpn:import', url),
+    selectNode: (name) => ipcRenderer.invoke('vpn:select-node', name),
     status: () => ipcRenderer.invoke('vpn:status'),
     connect: (mode, sourceId) => ipcRenderer.invoke('vpn:connect', mode, sourceId),
     disconnect: () => ipcRenderer.invoke('vpn:disconnect'),

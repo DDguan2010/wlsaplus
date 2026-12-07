@@ -4,10 +4,12 @@ const crypto = require('node:crypto');
 const fs = require('node:fs/promises');
 const nodeHttps = require('node:https');
 const nodeNet = require('node:net');
+const { lookup } = require('node:dns/promises');
 const path = require('node:path');
 const { promisify } = require('node:util');
-const { autoUpdater } = require('electron-updater');
-const { VPN_CONNECTION_MODES, buildVpnConfig } = require('./vpn-config.cjs');
+const autoUpdater = process.platform === 'win32' ? require('electron-updater').autoUpdater : null;
+const { VPN_CONNECTION_MODES, buildVpnConfig, buildTunnelConfig } = require('./vpn-config.cjs');
+const { PersonalVpn } = require('./personal-vpn.cjs');
 const { updateFeed } = require('./update-config.cjs');
 const { closeAllCards } = require('./card-manager.cjs');
 const { PhoneManager } = require('./phone-manager.cjs');
@@ -109,6 +111,7 @@ const credentialFile = () => path.join(app.getPath('userData'), 'credentials.bin
 const cardFile = () => path.join(app.getPath('userData'), 'desktop-cards.json');
 const cardSettingsFile = () => path.join(app.getPath('userData'), 'desktop-card-settings.json');
 const vpnDirectory = () => path.join(app.getPath('userData'), 'vpn');
+const personalVpn = new PersonalVpn(path.join(vpnDirectory(), 'subscription.bin'), safeStorage);
 const vpnConfigFile = () => path.join(vpnDirectory(), 'config.json');
 const vpnProxyStateFile = () => path.join(vpnDirectory(), 'proxy-state.json');
 const macVpnPidFile = () => path.join(vpnDirectory(), 'sing-box.pid');
@@ -317,7 +320,8 @@ function stopVpnUsageMonitor() {
 }
 
 async function enforceVpnUsage(sourceId) {
-  if (vpnUsageCheckInFlight || vpnStatus.state !== 'connected') return;
+  if (vpnUsageCheckInFlight || vpnStatus.state !== 'connected' || vpnStatus.sourceId !== sourceId) return;
+  const connection = vpnStatus;
   vpnUsageCheckInFlight = true;
   try {
     const usage = await fetchVpnUsage(sourceId);
@@ -327,7 +331,7 @@ async function enforceVpnUsage(sourceId) {
       throw error;
     }
   } catch (error) {
-    if (vpnStatus.state !== 'connected') return;
+    if (vpnStatus !== connection) return;
     const mode = normalizeVpnMode(vpnStatus.mode);
     const message = error?.code === 'VPN_DAILY_LIMIT'
       ? error.message
@@ -352,8 +356,7 @@ async function resolveVpnServer(profile) {
   return { ...profile, server: address };
 }
 
-async function writeVpnConfig(profile, mode) {
-  const config = buildVpnConfig(profile, mode, VPN_PORT);
+async function writeVpnConfig(config) {
   await fs.mkdir(vpnDirectory(), { recursive: true });
   await fs.writeFile(vpnConfigFile(), JSON.stringify(config, null, 2), { mode: 0o600 });
 }
@@ -464,7 +467,7 @@ async function waitForFullTunnelInterface() {
   try {
     await execFileAsync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { windowsHide: true, timeout: 15_000 });
   } catch {
-    throw new Error('WLSAPlus relay could not finish creating the Windows full-device tunnel.');
+    throw new Error('Could not finish creating the Windows full-device tunnel.');
   }
 }
 
@@ -504,7 +507,7 @@ async function verifyVpnConnection(mode) {
         if (attempt < 2) await delay(800 * (attempt + 1));
       }
     }
-    throw new Error(`WLSAPlus relay started, but ${mode === 'full-tunnel' ? 'tunneled DNS' : 'the proxy'} did not become ready. Please reconnect.`);
+    throw new Error('The VPN started but could not reach the internet. Check the node and reconnect.');
   } finally {
     await probeSession.setProxy({ mode: 'direct' }).catch(() => {});
     await probeSession.closeAllConnections().catch(() => {});
@@ -617,17 +620,29 @@ async function connectVpn(requestedMode = 'full-tunnel', requestedSource = 'rela
   if (process.platform === 'win32' && mode === 'full-tunnel' && !(await isWindowsAdministrator())) {
     return restartVpnElevated(mode, sourceId);
   }
-  const sourceName = getVpnSource(sourceId).name;
+  let sourceName = getVpnSource(sourceId).name;
   setVpnStatus({ state: 'connecting', message: `Connecting ${sourceName} ${mode === 'full-tunnel' ? 'full-device tunnel' : 'web proxy'}...`, connectedAt: null, mode, sourceId, requiresElevation: false });
   try {
+    vpnProcessError = '';
     const core = vpnCorePath();
     await fs.access(core);
-    const profile = await resolveVpnServer(await fetchVpnProfile(sourceId));
-    if (profile.plugin === 'v2ray-plugin') await fs.access(path.join(path.dirname(core), process.platform === 'win32' ? 'v2ray-plugin.exe' : 'v2ray-plugin'));
-    await writeVpnConfig(profile, mode);
+    let config;
+    if (sourceId === 'personal') {
+      const node = await personalVpn.selectedNode();
+      const outbound = { ...node.outbound, tag: 'personal-node' };
+      // Resolve before installing the tunnel so its own DNS never depends on connecting the node.
+      if (!nodeNet.isIP(outbound.server)) {
+        try { outbound.server = (await lookup(outbound.server)).address; } catch { throw new Error('Could not resolve the selected node.'); }
+      }
+      sourceName = node.name;
+      config = buildTunnelConfig(outbound, mode, VPN_PORT);
+    } else {
+      config = buildVpnConfig(await resolveVpnServer(await fetchVpnProfile(sourceId)), mode, VPN_PORT);
+    }
+    if (config.outbounds[0].plugin === 'v2ray-plugin') await fs.access(path.join(path.dirname(core), process.platform === 'win32' ? 'v2ray-plugin.exe' : 'v2ray-plugin'));
+    await writeVpnConfig(config);
     await validateVpnConfig(core);
     vpnDisconnecting = false;
-    vpnProcessError = '';
     if (process.platform === 'darwin') {
       await startMacVpn(core);
     } else {
@@ -644,16 +659,17 @@ async function connectVpn(requestedMode = 'full-tunnel', requestedSource = 'rela
         stopVpnUsageMonitor();
         if (!vpnDisconnecting) {
           const detail = vpnProcessError.trim().split(/\r?\n/).at(-1);
-          void restoreSavedSystemProxy().finally(() => setVpnStatus({ state: 'error', message: detail || `WLSAPlus relay stopped unexpectedly (${code ?? 'unknown'}).`, connectedAt: null, mode, requiresElevation: false }));
+          void restoreSavedSystemProxy().finally(() => setVpnStatus({ state: 'error', message: detail || `VPN stopped unexpectedly (${code ?? 'unknown'}).`, connectedAt: null, mode, requiresElevation: false }));
         }
       });
     }
     await waitForPort(VPN_PORT);
     if (mode === 'full-tunnel') await waitForFullTunnelInterface();
     await verifyVpnConnection(mode);
+    if (process.platform === 'win32' && (!vpnProcess || vpnProcess.exitCode !== null)) throw new Error('The VPN core stopped during startup.');
     if (mode === 'system-proxy') await enableSystemProxy();
     const connectedStatus = setVpnStatus({ state: 'connected', message: mode === 'full-tunnel' ? `Full device protected by ${sourceName}` : `Web traffic protected by ${sourceName}`, connectedAt: new Date().toISOString(), mode, sourceId, requiresElevation: false });
-    startVpnUsageMonitor(sourceId);
+    if (sourceId === 'relay') startVpnUsageMonitor(sourceId);
     return connectedStatus;
   } catch (error) {
     const processExited = process.platform === 'darwin' ? !macVpnRunning : (!vpnProcess || vpnProcess.exitCode !== null);
@@ -666,6 +682,9 @@ async function connectVpn(requestedMode = 'full-tunnel', requestedSource = 'rela
     const processDetail = processExited ? vpnProcessError.trim().split(/\r?\n/).at(-1) : '';
     const message = missingCore ? 'VPN core is missing. Run npm run vpn:core.' : (processDetail || (error instanceof Error ? error.message : `Could not connect to ${getVpnSource(sourceId).name}.`));
     return setVpnStatus({ state: 'error', message, connectedAt: null, mode, sourceId, requiresElevation: false });
+  } finally {
+    // The core reads its config at startup. Keep only the encrypted subscription on disk afterwards.
+    if (sourceId === 'personal') await fs.rm(vpnConfigFile(), { force: true }).catch(() => {});
   }
 }
 
@@ -967,9 +986,36 @@ ipcMain.handle('cards:add', (_event, type) => {
 ipcMain.handle('cards:remove', (_event, id) => { cards.get(Number(id))?.close(); });
 ipcMain.handle('cards:close-all', () => closeAllCards(cards));
 ipcMain.handle('vpn:status', () => vpnStatus);
-ipcMain.handle('vpn:connect', (_event, mode, sourceId) => connectVpn(mode, sourceId));
-ipcMain.handle('vpn:disconnect', () => disconnectVpn());
-ipcMain.handle('vpn:restart-elevated', (_event, mode, sourceId) => restartVpnElevated(normalizeVpnMode(mode), sourceId));
+let vpnOperationPending = false;
+async function vpnOperation(action) {
+  if (vpnOperationPending) throw new Error('Another VPN operation is in progress.');
+  vpnOperationPending = true;
+  try { return await action(); } finally { vpnOperationPending = false; }
+}
+
+function editSubscription(action) {
+  return vpnOperation(() => {
+    if (!['idle', 'error'].includes(vpnStatus.state)) throw new Error('Disconnect before changing subscriptions or nodes.');
+    return action();
+  });
+}
+
+function subscriptionRequest(event, action) {
+  const frame = event.senderFrame;
+  const entry = new URL(appUrl());
+  const page = frame?.url.split('#')[0];
+  // Angular's hash router can resolve the relative base href to the index directory.
+  const appPage = page === entry.href.split('#')[0] || page === new URL('.', entry).href;
+  if (!frame || event.sender !== mainWindow?.webContents || frame !== event.sender.mainFrame
+      || !appPage) throw new Error('Unavailable outside the main app.');
+  return action();
+}
+ipcMain.handle('vpn:subscription', event => subscriptionRequest(event, async () => personalVpn.summary(await personalVpn.read())));
+ipcMain.handle('vpn:import', (event, url) => subscriptionRequest(event, () => editSubscription(() => personalVpn.import(url))));
+ipcMain.handle('vpn:select-node', (event, name) => subscriptionRequest(event, () => editSubscription(() => personalVpn.select(name))));
+ipcMain.handle('vpn:connect', (_event, mode, sourceId) => vpnOperation(() => connectVpn(mode, sourceId)));
+ipcMain.handle('vpn:disconnect', () => vpnOperation(disconnectVpn));
+ipcMain.handle('vpn:restart-elevated', (_event, mode, sourceId) => vpnOperation(() => restartVpnElevated(normalizeVpnMode(mode), sourceId)));
 ipcMain.handle('updater:status', () => updateStatus);
 ipcMain.handle('updater:check', () => checkForAppUpdate());
 ipcMain.handle('updater:download', () => downloadAppUpdate());
@@ -1024,7 +1070,7 @@ app.whenReady().then(async () => {
     }
   }
   if (!isAutostart || cards.size === 0 || vpnAutoConnectMode) showMainWindow(vpnAutoConnectMode ? 'tools/vpn' : '');
-  if (vpnAutoConnectMode) void connectVpn(vpnAutoConnectMode, vpnAutoConnectSource);
+  if (vpnAutoConnectMode) void vpnOperation(() => connectVpn(vpnAutoConnectMode, vpnAutoConnectSource));
   if (updatesSupported && !vpnAutoConnectMode) {
     const updateTimer = setTimeout(() => void checkForAppUpdate(), 8_000);
     updateTimer.unref();

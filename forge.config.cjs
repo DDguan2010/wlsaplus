@@ -23,7 +23,8 @@ module.exports = {
     ],
     ignore: [
       /^\/android($|\/)/,
-      /^\/node_modules($|\/)/,
+      // The macOS main process reads Clash YAML at runtime. Renderer dependencies are bundled by Angular.
+      ...(process.platform === 'darwin' ? [/^\/node_modules\/(?!(?:js-yaml|argparse)(?:\/|$))/] : []),
       /^\/captures($|\/)/,
       /^\/src($|\/)/,
       /^\/public($|\/)/,
