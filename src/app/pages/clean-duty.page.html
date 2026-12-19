@@ -1,88 +1,174 @@
 <main class="board">
   <header class="bar">
-    <h1>{{ 'Clean Duty' | t }}</h1>
-    @if (api.user(); as user) {
-      <span class="account"><span class="material-symbols-rounded">account_circle</span>{{ user.displayName || ('Student' | t) }}</span>
-    } @else if (checkingAccount()) {
+    <a routerLink="/" class="brand"><img src="icons/app-icon.svg" alt="">WLSAPlus</a>
+    @if (checkingAccount()) {
       <mat-spinner diameter="24" [attr.aria-label]="'Checking sign-in status' | t" />
+    } @else if (api.user(); as user) {
+      <span class="account"><span class="material-symbols-rounded">account_circle</span>{{ user.displayName || ('Student' | t) }}</span>
     } @else {
-      <div class="identity"><span>{{ 'Guest' | t }}</span><a class="button" routerLink="/connect" [queryParams]="{returnTo:'cleanduty'}">{{ 'Sign in' | t }}</a></div>
+      <a class="button" routerLink="/connect" [queryParams]="{returnTo:'highlights'}"><span class="material-symbols-rounded" aria-hidden="true">account_circle</span>{{ 'Sign in' | t }}</a>
     }
   </header>
-  @if (error()) { <div class="notice" role="alert">{{ error() | t }} <button (click)="load()" [disabled]="loading()">{{ 'Refresh' | t }}</button></div> }
-  <section aria-labelledby="today-title">
-    <div class="section-head">
-      <div><span class="date">{{ today() | appDate:'fullDate' }}</span><h2 id="today-title">{{ 'Today’s check-ins' | t }}</h2></div>
-      <span class="counter">{{ '{n} of 4 posted' | t:{n:completed()} }}</span>
+  <section class="hero" aria-labelledby="title">
+    <div class="intro">
+      <div class="eyebrow">{{ 'AL29 · Class albums' | t }}</div>
+      <h1 id="title">{{ 'Our Class Highlights' | t }}</h1>
+      <p>{{ 'From a sports day win to a quiet moment between classes, share the memories that bring your class together.' | t }}</p>
     </div>
-    <div class="grid">
-      @for (group of groups; track group) {
-        <article class="entry">
-          <div class="entry-head"><h3>{{ 'AL29 · Class {n}' | t:{n:group} }}</h3>
-            @if (api.user() && (!selected() || selected()===group)) {
-              <button (click)="open(today(),group,'edit')" [disabled]="busy() || loading()">
-                <span class="material-symbols-rounded">{{ post(today(),group) ? 'edit' : 'add_a_photo' }}</span>{{ (post(today(),group) ? 'Edit check-in' : 'Add photo') | t }}
-              </button>
-            }
+    <img class="art" src="icons/class-albums.svg" alt="">
+  </section>
+
+  @if (error()) { <div class="notice" role="alert">{{ error() | t }} <button (click)="load(feed()?.month)" [disabled]="loading()">{{ 'Refresh' | t }}</button></div> }
+  @if (feed(); as data) {
+    <section class="albums" [attr.aria-label]="'Class albums' | t" [attr.aria-busy]="loading()">
+      <div class="section-head calendar">
+        @if (months().length > 1) {
+          <div class="month-nav">
+            <button class="icon" (click)="changeMonth(months()[monthIndex()-1])" [disabled]="!monthIndex() || loading() || busy() || checkingAccount()" [attr.aria-label]="'Previous month' | t"><span class="material-symbols-rounded">chevron_left</span></button>
+            <label class="month">
+              {{ (data.month+'-01') | appDate:'MMMM yyyy' }}
+              <span class="material-symbols-rounded">expand_more</span>
+              <select #picker [attr.aria-label]="'Choose month' | t" [disabled]="loading() || busy() || checkingAccount()" (change)="changeMonth(picker.value); picker.value=data.month">
+                @for (month of months(); track month) { <option [value]="month" [selected]="month===data.month">{{ (month+'-01') | appDate:'MMMM yyyy' }}</option> }
+              </select>
+            </label>
+            <button class="icon" (click)="changeMonth(months()[monthIndex()+1])" [disabled]="monthIndex()===months().length-1 || loading() || busy() || checkingAccount()" [attr.aria-label]="'Next month' | t"><span class="material-symbols-rounded">chevron_right</span></button>
           </div>
-          @if (post(today(),group); as p) {
-            <ng-container [ngTemplateOutlet]="entry" [ngTemplateOutletContext]="{$implicit:p}" />
-          } @else {
-            <div class="empty"><span class="material-symbols-rounded">image</span>{{ (loading() ? 'Loading…' : 'Awaiting a photo') | t }}</div>
-          }
-        </article>
-      }
-    </div>
-  </section>
-  <section aria-labelledby="history-title" class="history">
-    <h2 id="history-title">{{ 'Previous check-ins' | t }}</h2>
-    @for (day of history(); track day) {
-      <h3 class="history-date">{{ day | appDate:'fullDate' }}</h3>
-      <div class="grid">@for (group of groups; track group) {
-        @if (post(day,group); as p) {
-          <article class="entry"><div class="entry-head"><h3>{{ 'AL29 · Class {n}' | t:{n:group} }}</h3></div><ng-container [ngTemplateOutlet]="entry" [ngTemplateOutletContext]="{$implicit:p}" /></article>
+        } @else {
+          <h2 class="first-month"><span class="material-symbols-rounded">calendar_month</span>{{ (data.month+'-01') | appDate:'MMMM yyyy' }}</h2>
         }
-      }</div>
-    } @empty {
-      @if (!loading() && !error()) { <p class="muted">{{ 'Past check-ins will appear here.' | t }}</p> }
-    }
-    @if (next()) { <button (click)="load(true)" [disabled]="loading()">{{ 'Load earlier days' | t }}</button> }
-  </section>
+        @if (data.today.slice(0,7) < data.firstMonth) {
+          <span class="opening">{{ 'Uploads open {date}' | t:{date: ((data.firstMonth+'-01') | appDate:'MMMM d')} }}</span>
+        } @else {
+          <span class="counter">{{ '{n} of 4 classes posted' | t:{n:data.posts.length} }}</span>
+        }
+      </div>
+      <div class="grid" [class.preview-grid]="data.today.slice(0,7) < data.firstMonth">
+        @for (group of groups; track group) {
+          <article class="entry" [class.blank]="!post(group)">
+            <div class="entry-head">
+              <h3>{{ 'AL29 · Class {n}' | t:{n:group} }}</h3>
+              @if (canEdit(group)) {
+                <button class="edit" (click)="open(group,'edit')" [disabled]="busy() || loading()">
+                  <span class="material-symbols-rounded">{{ post(group) ? 'edit' : 'add_photo_alternate' }}</span>{{ (post(group) ? 'Edit album' : 'Add photos') | t }}
+                </button>
+              }
+            </div>
+            @if (post(group); as p) {
+              <button class="cover" (click)="open(group,'view')" [disabled]="loading() || busy()" [attr.aria-label]="'View album' | t">
+                <img [src]="photo(p.photos[0])" [alt]="p.photos[0].event" loading="lazy">
+                <span class="count"><span class="material-symbols-rounded">photo_library</span>{{ p.photos.length }}</span>
+              </button>
+              <div class="caption">
+                <h3>{{ p.photos[0].event }}</h3>
+                <p>{{ p.photos[0].highlight }}</p>
+              </div>
+              <div class="actions">
+                <time>{{ p.photos[0].date | appDate:'MMMM d, yyyy' }}</time>
+                <button [class.liked]="p.liked" [attr.aria-pressed]="!!p.liked" [attr.aria-label]="'Like' | t" [disabled]="!api.user() || busy() || loading()" (click)="like(p)"><span class="material-symbols-rounded">favorite</span>{{ p.likes }}</button>
+                <button (click)="open(group,'view')" [disabled]="loading() || busy()" [attr.aria-label]="'Comments' | t"><span class="material-symbols-rounded">chat_bubble</span>{{ p.comments }}</button>
+              </div>
+            } @else {
+              <div class="empty">
+                {{ 'No photos yet.' | t }}
+                <span class="material-symbols-rounded motif" aria-hidden="true">{{ ['emoji_events','sports_basketball','landscape','local_florist'][group-1] }}</span>
+              </div>
+            }
+          </article>
+        }
+      </div>
+    </section>
+  } @else if (loading()) {
+    <div class="loading"><mat-spinner diameter="28" [attr.aria-label]="'Loading…' | t" /></div>
+  }
+
+  <aside class="guidelines">
+    <h2>{{ 'Sharing your highlights' | t }}</h2>
+    <p><span class="material-symbols-rounded">collections</span>{{ 'Publish one album per class each month. We recommend 1–9 clear photos, each with a date, event and one sentence about the highlight.' | t }}</p>
+    <p><span class="material-symbols-rounded">auto_awesome</span>{{ 'Share class and clean-up awards, sports days, break-time activities, end-of-term celebrations, class photos, field trips, volunteering or summer adventures.' | t }}</p>
+    <p><span class="material-symbols-rounded">public</span>{{ 'Albums are public. Keep posts positive and get permission from everyone pictured before sharing.' | t }}</p>
+  </aside>
   <footer><a routerLink="/"><img src="icons/app-icon.svg" alt="">Powered By WLSAplus</a></footer>
 </main>
 
-<ng-template #entry let-p>
-  <button class="photo" (click)="open(p.day,p.class,'view')" [attr.aria-label]="'View check-in' | t"><img [src]="photo(p.photo)" [alt]="'AL29 · Class {n}' | t:{n:p.class}" loading="lazy"></button>
-  @if (p.note) { <p class="note">{{ p.note }}</p> }
-  <div class="actions">
-    <button [class.active]="p.liked" [attr.aria-pressed]="!!p.liked" [attr.aria-label]="'Like' | t" [disabled]="!api.user() || busy()" (click)="like(p)"><span class="material-symbols-rounded">favorite</span>{{ p.likes }}</button>
-    <button (click)="open(p.day,p.class,'view')" [attr.aria-label]="'Comments' | t"><span class="material-symbols-rounded">chat_bubble</span>{{ p.comments }}</button>
-  </div>
-</ng-template>
-
-<dialog #panel aria-labelledby="panel-title" (cancel)="busy() && $event.preventDefault()" (close)="active.set(null)">
+<dialog #panel aria-labelledby="panel-title" (cancel)="$event.preventDefault(); !busy() && close()">
   @if (active(); as a) {
     <div class="dialog-body">
-      <div class="section-head"><div><span class="date">{{ a.day | appDate:'fullDate' }}</span><h2 id="panel-title">{{ 'AL29 · Class {n}' | t:{n:a.group} }}</h2></div>
+      <div class="section-head">
+        <div><span class="date">{{ (a.month+'-01') | appDate:'MMMM yyyy' }}</span><h2 id="panel-title">{{ 'AL29 · Class {n}' | t:{n:a.group} }}</h2></div>
         <button class="icon" [attr.aria-label]="'Close' | t" [disabled]="busy()" (click)="close()"><span class="material-symbols-rounded">close</span></button>
       </div>
-      @if (modalError()) { <p class="notice" role="alert">{{ modalError() | t }}</p> }
       @if (a.mode==='edit') {
-        <p class="muted">{{ 'Your first check-in selects your class for today. Photos and notes are public.' | t }}</p>
-        @if (draftPhoto() || current(); as preview) { <img class="preview" [src]="draftPhoto() ? 'data:image/jpeg;base64,'+draftPhoto() : photo(current()!.photo)" [alt]="'Check-in photo' | t"> }
-        <label class="field">{{ 'Check-in photo' | t }}<input type="file" accept="image/jpeg,image/png,image/webp,image/avif,image/heic,image/heif" [disabled]="busy()" (change)="choose($event)"></label>
-        <label class="field">{{ 'Note (optional)' | t }}<textarea [(ngModel)]="draftNote" rows="3" maxlength="500"></textarea></label>
-        <button class="primary" (click)="save()" [disabled]="!api.user() || busy() || (!current() && !draftPhoto())">{{ 'Save check-in' | t }}</button>
+        <p class="muted">{{ 'One album per class this month. Only you can edit it after publishing, until the month ends.' | t }}</p>
+        <input #files class="file" type="file" multiple accept="image/jpeg,image/png,image/webp,image/avif,image/heic,image/heif" [disabled]="busy()" (change)="choose($event)">
+        <div class="upload-row">
+          <button (click)="files.click()" [disabled]="busy() || drafts().length>=36"><span class="material-symbols-rounded">add_photo_alternate</span>{{ 'Choose photos' | t }}</button>
+          <span class="muted">{{ '1–9 recommended · 36 max' | t }}</span>
+        </div>
+        @if (draft(); as item) {
+          <div #strip class="strip">
+            @for (d of drafts(); track d; let i = $index) {
+              <button [class.chosen]="i===index()" [disabled]="busy()" [attr.aria-pressed]="i===index()" (click)="selectPhoto(i)" [attr.aria-label]="'Photo {n}' | t:{n:i+1}">
+                <img [src]="photo(d)" alt="">
+                @if (!d.event.trim() || !d.highlight.trim() || !d.date) { <span class="missing"></span> }
+              </button>
+            }
+          </div>
+          <div class="editor">
+            <img class="preview" [src]="photo(item)" [alt]="'Photo {n}' | t:{n:index()+1}">
+            <div class="section-head">
+              <strong>{{ 'Photo {n} of {total}' | t:{n:index()+1,total:drafts().length} }}</strong>
+              <button class="plain" [disabled]="busy()" (click)="removePhoto()"><span class="material-symbols-rounded">delete</span>{{ 'Remove photo' | t }}</button>
+            </div>
+            <div class="details">
+              <label class="field">{{ 'Event date' | t }}<input type="date" [disabled]="busy()" [value]="item.date" (input)="setCaption('date', $event)" [max]="feed()!.today" required></label>
+              <label class="field">{{ 'Event' | t }}<input type="text" [disabled]="busy()" [value]="item.event" (input)="setCaption('event', $event)" maxlength="80" required [placeholder]="'e.g. Sports day' | t"></label>
+            </div>
+            <label class="field">{{ 'Highlight in one sentence' | t }}<textarea [value]="item.highlight" (input)="setCaption('highlight', $event)" [disabled]="busy()" maxlength="180" rows="2" required [placeholder]="'What made this moment special?' | t"></textarea></label>
+            @if (drafts().length > 1) {
+              <button class="copy" [disabled]="busy() || !item.date || !item.event.trim() || !item.highlight.trim()" (click)="copyCaption()"><span class="material-symbols-rounded">content_copy</span>{{ 'Use this caption for all photos' | t }}</button>
+            }
+          </div>
+        }
+        <p class="muted">{{ 'Albums are public. Keep posts positive and get permission from everyone pictured before sharing.' | t }}</p>
+        @if (modalError()) { <p class="notice" role="alert">{{ modalError() | t }}</p> }
+        <button class="primary" (click)="save()" [disabled]="!api.user() || busy() || !drafts().length">
+          @if (progress(); as task) { <span role="status">{{ task.step | t:{n:task.n,total:task.total} }}</span> }
+          @else { {{ (current() ? 'Save album' : 'Publish album') | t }} }
+        </button>
       } @else if (current(); as p) {
-        <img class="preview" [src]="photo(p.photo)" [alt]="'Check-in photo' | t">
-        @if (p.note) { <p class="note">{{ p.note }}</p> }
-        <button [attr.aria-pressed]="!!p.liked" [class.active]="p.liked" [disabled]="!api.user() || busy()" (click)="like(p)"><span class="material-symbols-rounded">favorite</span>{{ 'Like' | t }} · {{ p.likes }}</button>
-        <h3>{{ 'Comments' | t }} · {{ p.comments }}</h3>
+        @if (visiblePhoto(); as item) {
+          <div class="viewer" (touchstart)="startSwipe($event)" (touchend)="endSwipe($event)" (keydown.arrowleft)="step(-1)" (keydown.arrowright)="step(1)">
+            <img class="preview" [src]="photo(item)" [alt]="item.event">
+            @if (p.photos.length > 1) {
+              <button class="icon prev" (click)="step(-1)" [attr.aria-label]="'Previous photo' | t"><span class="material-symbols-rounded">chevron_left</span></button>
+              <button class="icon next" (click)="step(1)" [attr.aria-label]="'Next photo' | t"><span class="material-symbols-rounded">chevron_right</span></button>
+              <span class="count">{{ index()+1 }} / {{ p.photos.length }}</span>
+            }
+          </div>
+          @if (p.photos.length > 1) {
+            <div #strip class="strip">
+              @for (d of p.photos; track d.photo; let i = $index) {
+                <button [class.chosen]="i===index()" [attr.aria-pressed]="i===index()" (click)="selectPhoto(i)" [attr.aria-label]="'Photo {n}' | t:{n:i+1}"><img [src]="photo(d)" alt="" loading="lazy"></button>
+              }
+            </div>
+          }
+          <div class="caption" aria-live="polite">
+            <time>{{ item.date | appDate:'MMMM d, yyyy' }}</time>
+            <h3>{{ item.event }}</h3>
+            <p>{{ item.highlight }}</p>
+          </div>
+        }
+        @if (modalError()) { <p class="notice" role="alert">{{ modalError() | t }}</p> }
+        <div class="section-head discussion">
+          <h3>{{ 'Comments' | t }} · {{ p.comments }}</h3>
+          <button [attr.aria-pressed]="!!p.liked" [class.liked]="p.liked" [disabled]="!api.user() || busy()" (click)="like(p)"><span class="material-symbols-rounded">favorite</span>{{ 'Like' | t }} · {{ p.likes }}</button>
+        </div>
         @if (api.user(); as user) {
-          <form (ngSubmit)="comment()"><label class="field">{{ 'Comment as {name}' | t:{name: user.displayName || ('Student' | t)} }}<textarea name="comment" [(ngModel)]="reply" maxlength="500" rows="2"></textarea></label>
+          <form (ngSubmit)="comment()"><label class="field">{{ 'Comment as {name}' | t:{name:user.displayName || ('Student' | t)} }}<textarea name="comment" [disabled]="busy()" [(ngModel)]="reply" maxlength="500" rows="2"></textarea></label>
             <button class="primary" [disabled]="busy() || loadingComments() || !reply.trim()">{{ 'Post comment' | t }}</button></form>
         } @else if (!checkingAccount()) {
-          <a class="button" routerLink="/connect" [queryParams]="{returnTo:'cleanduty'}">{{ 'Sign in to participate' | t }}</a>
+          <a class="button" routerLink="/connect" [queryParams]="{returnTo:'highlights'}">{{ 'Sign in to participate' | t }}</a>
         }
         @for (item of comments(); track item.id) {
           <div class="comment"><div><strong>{{ item.author || ('Student' | t) }}</strong><time>{{ item.created | appDate:'MMM d, HH:mm':'+0800' }}</time></div><p>{{ item.body }}</p></div>

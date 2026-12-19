@@ -12,12 +12,13 @@ export class PublicLocation extends HashLocationStrategy {
 
   override path(): string {
     const hash = super.path();
-    if (this.web && !hash && /^\/cleanduty\/?$/.test(this.platform.pathname)) return '/cleanduty';
+    if (this.web && !hash && /^\/(?:highlights|cleanduty)\/?$/.test(this.platform.pathname))
+      return this.platform.pathname.replace(/\/$/, '');
     return hash;
   }
   override prepareExternalUrl(path: string): string {
     if (!this.web) return super.prepareExternalUrl(path);
-    if (path === '/cleanduty') return path;
+    if (path === '/highlights') return path;
     return '/' + (super.prepareExternalUrl(path) || '#/');
   }
 }

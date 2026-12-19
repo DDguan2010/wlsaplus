@@ -4,6 +4,9 @@ compatibility_date = "2026-09-03"
 workers_dev = false
 routes = [{ pattern = "apiwlsaplus.02studio.xyz/api/cleanduty*", zone_name = "02studio.xyz" }]
 
+[vars]
+FIRST_MONTH = "2027-03"
+
 [[d1_databases]]
 binding = "DB"
 database_name = "wlsaplus-cleanduty"

@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 
 export const sessionId = '2bb5429b-a885-4cfb-93df-93601f088e75';
 export const origin = 'https://wlsap.02studio.xyz';
-export async function boardFixture() {
+export async function boardFixture(firstMonth = '2027-03') {
   const root = fileURLToPath(new URL('../src/', import.meta.url));
   const bundle = await build({ entryPoints: [root + '/worker.js'], bundle: true, format: 'esm', write: false });
   const mf = new Miniflare(
@@ -16,6 +16,7 @@ export async function boardFixture() {
           modulesRoot: root,
           modules: [{ type: 'ESModule', path: root + '/worker.js', contents: bundle.outputFiles[0].text }],
           compatibilityDate: '2026-09-01',
+          bindings: { FIRST_MONTH: firstMonth },
           kvNamespaces: ['PHOTOS'],
           d1Databases: ['DB'],
           ratelimits: {

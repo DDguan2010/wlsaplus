@@ -34,7 +34,7 @@ import { PhoneReceiverService } from '../core/phone-receiver.service';
           @if (hasSaved()) { <button mat-button type="button" (click)="openCached()">{{ 'Open cached schedule' | t }}</button> }
           @if (!platform.info.supportsPowerSchool && !hasSaved()) { <button mat-button type="button" (click)="openCached()">{{ 'Continue offline' | t }}</button> }
         </form>
-        <a mat-button routerLink="/cleanduty">{{ 'Browse Clean Duty' | t }}</a>
+        <a mat-button routerLink="/highlights">{{ 'Browse class highlights' | t }}</a>
         @if (platform.info.kind === 'android') { <button mat-stroked-button type="button" (click)="receiver.open()"><span class="material-symbols-rounded">phonelink</span>{{ 'Connect to computer' | t }}</button> }
       </section>
     </main>
@@ -79,7 +79,8 @@ export class ConnectPage implements OnInit {
     this.loading.set(true); this.error.set('');
     try {
       await this.service.connect(this.form.getRawValue());
-      await this.router.navigateByUrl(this.route.snapshot.queryParamMap.get('returnTo') === 'cleanduty' ? '/cleanduty' : '/');
+      const returnTo = this.route.snapshot.queryParamMap.get('returnTo');
+      await this.router.navigateByUrl(returnTo === 'highlights' || returnTo === 'cleanduty' ? '/highlights' : '/');
     }
     catch (error) { this.error.set(error instanceof Error ? error.message : 'Unable to connect.'); }
     finally { this.loading.set(false); }

@@ -77,7 +77,7 @@ test('D1, KV and the Worker support the public board and authenticated contribut
   assert.equal((await request('/posts/' + day + '/2', 'PUT', draft, token)).status, 409);
   assert.equal((await request(old, 'PUT', draft, token)).status, 409);
   await db
-    .prepare('INSERT INTO posts VALUES(?,?,?,?,?,?)')
+    .prepare('INSERT INTO posts(day,class,photo,note,version,editor) VALUES(?,?,?,?,?,?)')
     .bind('2024-01-01', 1, 'old-photo', 'archive', 1, 'other')
     .run();
   for (let i = 0; i < 2; i++)
@@ -96,7 +96,7 @@ test('D1, KV and the Worker support the public board and authenticated contribut
   for (let i = 2; i <= 9; i++) {
     const date = '2024-01-0' + i;
     await db
-      .prepare('INSERT INTO posts VALUES(?,?,?,?,?,?)')
+      .prepare('INSERT INTO posts(day,class,photo,note,version,editor) VALUES(?,?,?,?,?,?)')
       .bind(date, 2, 'archive-' + i, 'note', 1, 'other')
       .run();
   }
@@ -111,4 +111,83 @@ test('D1, KV and the Worker support the public board and authenticated contribut
   );
   await db.prepare('UPDATE sessions SET expires=0').run();
   assert.equal((await request(path + '/likes', 'PUT', null, token)).status, 401);
+});
+
+const jpeg = Buffer.from('ffd8ffc0000b080001000101011100ffda0008010100003f0000ffd9','hex').toString('base64');
+const month = schoolDay().slice(0, 7);
+const previous = new Date(Date.parse(month + '-01') - 86400000).toISOString().slice(0, 7);
+
+test('the March preview is public and server-side uploads wait for opening day', async t => {
+  const first = (Number(month.slice(0, 4)) + 1) + '-03';
+  const { mf, request } = await boardFixture(first);
+  t.after(() => mf.dispose());
+  const { token } = await (await request('/session', 'POST', {}, null, { cookie: '__Host-wlsaplus_ps=' + sessionId })).json();
+  const feed = await (await request('/albums')).json();
+  assert.equal(feed.firstMonth, first);
+  assert.equal(feed.month, first);
+  assert.equal(feed.open, false);
+  assert.equal((await request('/albums?month=' + month)).status, 400);
+  assert.equal((await request('/albums/' + first + '/uploads', 'POST', {photo: jpeg}, token)).status, 409);
+  assert.equal((await request('/albums/' + first + '/1', 'PUT', {}, token)).status, 409);
+  assert.equal(schoolDay(Date.parse('2027-02-28T16:00:00Z')), '2027-03-01');
+});
+
+test('a single monthly gallery publishes atomically, keeps reactions and protects each photo', async t => {
+  const { mf, request, db } = await boardFixture(previous);
+  t.after(() => mf.dispose());
+  const { token } = await (await request('/session', 'POST', {}, null, { cookie: '__Host-wlsaplus_ps=' + sessionId })).json();
+  const other = crypto.randomUUID();
+  const { digest } = await import('../src/auth.js');
+  await db.prepare('INSERT INTO sessions VALUES(?,?,?)').bind(await digest(other), 'other', Date.now() + 300000).run();
+  const path = '/albums/' + month;
+  const publish = (photos, version=0, who=token, group=1) => request(path+'/'+group,'PUT',{photos,version},who);
+  async function stage(who=token) {
+    const res = await request(path+'/uploads','POST',{photo: jpeg},who);
+    assert.equal(res.status, 200);
+    const {photo} = await res.json();
+    return {photo, date: schoolDay(), event: 'Class photo', highlight: 'Together again.'};
+  }
+  assert.equal((await request(path+'/uploads','POST',{photo:jpeg})).status,401);
+  assert.equal((await request(path+'/uploads','POST',{photo:'xyz'},token)).status,400);
+  assert.equal((await request(path+'/1','PUT',{})).status,401);
+  const one = await stage(), two = await stage(), theirs = await stage(other);
+  assert.equal((await request('/photos/'+one.photo)).status,404);
+  assert.equal((await publish([])).status,400);
+  assert.equal((await publish([one,one])).status,400);
+  assert.equal((await publish([{...one,date:'2025-02-29'}])).status,400);
+  assert.equal((await publish([{...one,event:' '}])).status,400);
+  assert.equal((await publish([{...one,highlight:''}])).status,400);
+  assert.equal((await publish([one,theirs])).status,409);
+  assert.deepEqual((await (await request('/albums')).json()).posts,[]);
+  const photos = [one, two];
+  for (let i=0; i<8; i++) photos.push(await stage());
+  const concurrent = await Promise.all([publish(photos),publish(photos)]);
+  assert.deepEqual(concurrent.map(r=>r.status).sort(),[200,409]);
+  const data = await (await request('/albums','GET',null,token)).json();
+  assert.equal(data.month,month);
+  assert.equal(data.open,true);
+  assert.equal(data.selected,1);
+  assert.equal(data.posts[0].owned,true);
+  assert.deepEqual(data.posts[0].photos,photos);
+  assert.equal((await (await request('/albums')).json()).posts[0].owned,false);
+  assert.equal((await (await request('/feed')).json()).posts.length,0);
+  assert.equal((await request('/photos/'+two.photo)).status,200);
+  assert.equal((await publish([theirs],1,other)).status,409);
+  assert.equal((await publish([await stage()],0,token,2)).status,409);
+  const liked=await (await request(path+'/1/likes','PUT',null,other)).json();
+  assert.equal(liked.liked,1);
+  assert.deepEqual(liked.photos,photos);
+  assert.equal((await request(path+'/1/comments','POST',{body:'Nice!', nonce:crypto.randomUUID()},other)).status,200);
+  assert.equal((await publish([two,one],1)).status,200);
+  assert.equal((await publish([one],1)).status,409);
+  assert.equal((await request('/photos/'+one.photo)).status,200);
+  assert.equal((await request('/photos/'+photos[2].photo)).status,404);
+  const edited = (await (await request('/albums')).json()).posts[0];
+  assert.deepEqual(edited.photos,[two,one]);
+  assert.equal(edited.likes,1);
+  assert.equal(edited.comments,1);
+  assert.equal((await request('/albums/'+previous+'/1','PUT',{version:1,photos},token)).status,409);
+  const old = await (await request('/albums?month='+previous)).json();
+  assert.equal(old.open,false);
+  assert.deepEqual(old.posts,[]);
 });

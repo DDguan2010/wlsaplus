@@ -2,11 +2,17 @@ import { Injectable, inject, signal } from '@angular/core';
 import { CredentialVault } from './credential-vault.service';
 import { PlatformService, WEB_POWERSCHOOL_GATEWAY, WEB_POWERSCHOOL_ORIGIN } from './platform.service';
 
-export interface DutyPost {
-  day: string;
-  class: number;
-  note: string;
+export interface AlbumPhoto {
   photo: string;
+  date: string;
+  event: string;
+  highlight: string;
+}
+export interface DutyPost {
+  month: string;
+  class: number;
+  photos: AlbumPhoto[];
+  owned: boolean;
   version: number;
   likes: number;
   liked: number;
@@ -14,9 +20,11 @@ export interface DutyPost {
 }
 export interface DutyFeed {
   today: string;
+  firstMonth: string;
+  month: string;
+  open: boolean;
   selected: number | null;
   posts: DutyPost[];
-  next: string | null;
 }
 export interface DutyComment {
   id: number;
@@ -94,7 +102,7 @@ export class CleanDutyService {
         signal: AbortSignal.timeout(45000),
       });
     } catch {
-      throw new DutyError(0, 'Clean Duty is temporarily unavailable.');
+      throw new DutyError(0, 'Class albums are temporarily unavailable.');
     }
     if (!response.ok) {
       if (response.status === 401) {
@@ -102,7 +110,7 @@ export class CleanDutyService {
         this.user.set(null);
       }
       const body = await response.json().catch(() => ({}));
-      throw new DutyError(response.status, body.error || 'Clean Duty is temporarily unavailable.');
+      throw new DutyError(response.status, body.error || 'Class albums are temporarily unavailable.');
     }
     return response.json() as Promise<T>;
   }

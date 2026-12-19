@@ -71,6 +71,7 @@ export class LocalizedDatePipe implements PipeTransform {
   transform(value: string | number | Date | null | undefined, format = 'mediumDate', timezone?: string): string | null {
     if (value === null || value === undefined || value === '') return null;
     const localizedFormats: Record<string, string> = {
+      'MMMM yyyy': 'yyyy年M月', 'MMMM d, yyyy': 'yyyy年M月d日',
       'EEEE, MMMM d': 'M月d日 EEEE', 'MMM d, HH:mm': 'M月d日 HH:mm',
       'EEE, MMM d': 'M月d日 EEE', 'MMMM d': 'M月d日', 'MMM d': 'M月d日',
       'EEE, MMM d · HH:mm': 'M月d日 EEE · HH:mm', 'MMM d · HH:mm': 'M月d日 · HH:mm',

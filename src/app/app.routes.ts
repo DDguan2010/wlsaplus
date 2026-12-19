@@ -25,7 +25,8 @@ const allowPublicTools: CanActivateChildFn = async (route) => {
 };
 
 export const routes: Routes = [
-  { path: 'cleanduty', loadComponent: () => import('./pages/clean-duty.page').then(m => m.CleanDutyPage) },
+  { path: 'highlights', loadComponent: () => import('./pages/clean-duty.page').then(m => m.CleanDutyPage) },
+  { path: 'cleanduty', redirectTo: 'highlights', pathMatch: 'full' },
   { path: 'connect', component: ConnectPage },
   { path: 'widget/:type', component: WidgetPage },
   {

@@ -3,6 +3,9 @@ import { ApiError, getSession, startSession } from './auth.js';
 const PREFIX = '/api/cleanduty';
 const PHOTO_LIMIT = 512 * 1024;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
+const MONTH = /^\d{4}-(?:0[1-9]|1[0-2])$/;
+const HOUR = 3600000;
+const MAX_PHOTOS = 36;
 const UUID = /^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i;
 const allowedOrigins = new Set([
   'https://wlsap.02studio.xyz',
@@ -89,7 +92,7 @@ function jpeg(encoded) {
   }
   invalid();
 }
-const stats = `SELECT p.day,p.class,p.note,p.photo,p.version,
+const stats = `SELECT p.day,p.class,p.note,p.photo,p.version,p.gallery,p.editor=?1 AS owned,
  (SELECT count(*) FROM likes l WHERE l.day=p.day AND l.class=p.class) likes,
  EXISTS(SELECT 1 FROM likes l WHERE l.day=p.day AND l.class=p.class AND actor=?1) liked,
  (SELECT count(*) FROM comments c WHERE c.day=p.day AND c.class=p.class) comments FROM posts p`;
@@ -98,7 +101,7 @@ async function feed(db, url, actor) {
     before = url.searchParams.get('before') ?? today;
   if (!DAY.test(before) || before > today) invalid();
   const days = await db
-    .prepare('SELECT DISTINCT day FROM posts WHERE day<? ORDER BY day DESC LIMIT 8')
+    .prepare('SELECT DISTINCT day FROM posts WHERE gallery IS NULL AND day<? ORDER BY day DESC LIMIT 8')
     .bind(before)
     .all();
   const history = days.results.slice(0, 7).map((row) => row.day);
@@ -122,7 +125,109 @@ async function feed(db, url, actor) {
         .bind(today, actor)
         .first('class')
     : null;
-  return { today, selected, posts, next: days.results.length > 7 ? history.at(-1) : null };
+  return { today, selected, posts: posts.map(publicPost), next: days.results.length > 7 ? history.at(-1) : null };
+}
+function publicPost(row) {
+  const { gallery, owned, ...post } = row;
+  if (gallery === null) return post;
+  return {
+    month: row.day, class: row.class, version: row.version, photos: JSON.parse(gallery),
+    owned: !!owned, likes: row.likes, liked: row.liked, comments: row.comments,
+  };
+}
+
+function albumCalendar(env) {
+  const today = schoolDay();
+  const firstMonth = env.FIRST_MONTH;
+  const current = today.slice(0, 7);
+  return { today, firstMonth, current, latest: current < firstMonth ? firstMonth : current };
+}
+
+async function albums(env, url, actor) {
+  const { today, firstMonth, current, latest } = albumCalendar(env);
+  const month = url.searchParams.get('month') ?? latest;
+  if (!MONTH.test(month) || month < firstMonth || month > latest) invalid();
+  const posts = await env.DB.prepare(stats + ' WHERE p.day=?2 AND p.gallery IS NOT NULL ORDER BY p.class')
+    .bind(actor, month).all();
+  const selected = actor
+    ? await env.DB.prepare('SELECT class FROM duty_classes WHERE day=? AND actor=?')
+        .bind(month, actor).first('class')
+    : null;
+  return { today, firstMonth, month, selected, open: month === current, posts: posts.results.map(publicPost) };
+}
+
+function checkMonth(env, month) {
+  const { firstMonth, current, today } = albumCalendar(env);
+  if (month < firstMonth || month !== current) throw new ApiError(409, 'Only the current month is open for uploads.');
+  return today;
+}
+
+async function stagePhoto(req, env, month, actor) {
+  checkMonth(env, month);
+  const { photo } = await readJson(req, 720000);
+  const bytes = jpeg(photo);
+  const key = crypto.randomUUID();
+  const result = await env.DB.prepare(
+    `INSERT INTO album_media(photo,actor,created,bytes)
+     SELECT ?1,?2,?3,?4 WHERE (SELECT count(*) FROM album_media WHERE actor=?2 AND created>?5)<72`,
+  ).bind(key, actor, Date.now(), bytes.toBase64(), Date.now() - HOUR).run();
+  if (!result.meta.changes) throw new ApiError(429, 'Too many photo uploads. Please try again later.');
+  return { photo: key };
+}
+
+function validateGallery(photos, today) {
+  if (!Array.isArray(photos) || !photos.length || photos.length > MAX_PHOTOS) invalid();
+  const keys = new Set();
+  return photos.map(item => {
+    if (!item || typeof item !== 'object') invalid();
+    const { photo, date, event, highlight } = item;
+    if (typeof photo !== 'string' || !UUID.test(photo) || keys.has(photo) ||
+        typeof date !== 'string' || !DAY.test(date) || date > today ||
+        !Number.isFinite(Date.parse(date)) || new Date(date).toISOString().slice(0, 10) !== date ||
+        typeof event !== 'string' || !event.trim() || event.length > 80 ||
+        typeof highlight !== 'string' || !highlight.trim() || highlight.length > 180) invalid();
+    keys.add(photo);
+    return { photo, date, event: event.trim(), highlight: highlight.trim() };
+  });
+}
+
+async function saveAlbum(req, env, ctx, month, group, actor) {
+  const today = checkMonth(env, month);
+  const { version, photos } = await readJson(req, 64000);
+  if (!Number.isSafeInteger(version) || version < 0) invalid();
+  const gallery = validateGallery(photos, today);
+  const db = env.DB;
+  // Check ownership, the original version and every staged photo inside the same
+  // transaction. Two people publishing at once cannot mix or overwrite albums.
+  const allowed = `strftime('%Y-%m','now','+8 hours')=?1
+    AND NOT EXISTS (SELECT 1 FROM duty_classes WHERE day=?1 AND actor=?3 AND class<>?2)
+    AND NOT EXISTS (
+      SELECT 1 FROM json_each(?4) j LEFT JOIN album_media m ON m.photo=json_extract(j.value,'$.photo')
+      WHERE m.photo IS NULL OR m.actor<>?3 OR
+        (m.month IS NOT NULL AND (m.month<>?1 OR m.class<>?2))
+    )`;
+  const sql = version === 0
+    ? `INSERT INTO posts(day,class,editor,gallery,photo,note,version)
+       SELECT ?1,?2,?3,?4,?5,'',1 WHERE ${allowed} ON CONFLICT(day,class) DO NOTHING`
+    : `UPDATE posts SET gallery=?4, photo=?5, version=version+1
+       WHERE day=?1 AND class=?2 AND editor=?3 AND version=?6 AND ${allowed}`;
+  const args = [month, group, actor, JSON.stringify(gallery), gallery[0].photo];
+  if (version) args.push(version);
+  const [saved, published] = await db.batch([
+    db.prepare(sql).bind(...args),
+    db.prepare(`UPDATE album_media SET month=?1,class=?2,bytes=NULL
+      WHERE month IS NULL AND actor=?3 AND photo IN (
+        SELECT json_extract(j.value,'$.photo') FROM posts p, json_each(p.gallery) j
+        WHERE p.day=?1 AND p.class=?2 AND p.editor=?3
+      ) RETURNING photo`).bind(month, group, actor),
+  ]);
+  if (!saved.meta.changes) throw new ApiError(409, 'This album changed or a photo expired. Refresh and try again.');
+  // Each copy makes three requests. The scheduled queue drains the remainder
+  // within the free plan's per-invocation limit. D1 already serves all photos.
+  ctx.waitUntil((async () => {
+    for (const { photo } of published.results.slice(0, 12)) await syncPhoto(env, photo);
+  })());
+  return { ok: true };
 }
 async function syncPhoto(env, key, uploaded) {
   const row = uploaded
@@ -183,7 +288,9 @@ async function save(req, env, ctx, day, group, actor) {
 }
 async function photoResponse(env, key, req, ctx) {
   // A removed or replaced photo can still be present in KV or the edge cache.
-  const published = await env.DB.prepare('SELECT 1 FROM posts WHERE photo=?').bind(key).first();
+  const published = await env.DB.prepare(
+    'SELECT 1 FROM posts WHERE photo=?1 UNION ALL SELECT 1 FROM album_media WHERE photo=?1 AND month IS NOT NULL LIMIT 1',
+  ).bind(key).first();
   if (!published) throw new ApiError(404, 'Photo not found.');
   const cache = globalThis.caches?.default;
   const cacheKey = new Request(new URL(PREFIX + '/photos/' + key, req.url));
@@ -222,18 +329,28 @@ async function route(req, env, ctx) {
   const session = await getSession(req, env.DB);
   const actor = session?.actor ?? null;
   if (path === '/feed' && req.method === 'GET') return feed(env.DB, url, actor);
-  const match = path.match(/^\/posts\/(\d{4}-\d\d-\d\d)\/([1-4])(?:\/(likes|comments))?$/);
+  if (path === '/albums' && req.method === 'GET') return albums(env, url, actor);
+  const upload = path.match(/^\/albums\/(\d{4}-\d\d)\/uploads$/);
+  if (upload && req.method === 'POST') {
+    if (!actor) throw new ApiError(401, 'Sign in to PowerSchool.');
+    return stagePhoto(req, env, upload[1], actor);
+  }
+  const monthly = path.startsWith('/albums/');
+  const match = monthly
+    ? path.match(/^\/albums\/(\d{4}-\d\d)\/([1-4])(?:\/(likes|comments))?$/)
+    : path.match(/^\/posts\/(\d{4}-\d\d-\d\d)\/([1-4])(?:\/(likes|comments))?$/);
   if (!match) throw new ApiError(404, 'Not found.');
   const [, day, group, action] = match;
   if (req.method !== 'GET' && !actor) throw new ApiError(401, 'Sign in to PowerSchool.');
   if (!action && req.method === 'PUT') {
     if (!(await env.WRITES.limit({ key: actor })).success)
       throw new ApiError(429, 'Please try again in a minute.');
+    if (monthly) return saveAlbum(req, env, ctx, day, Number(group), actor);
     return save(req, env, ctx, day, Number(group), actor);
   }
   const db = env.DB;
   if (!(await db.prepare('SELECT 1 FROM posts WHERE day=? AND class=?').bind(day, group).first()))
-    throw new ApiError(404, 'Check-in not found.');
+    throw new ApiError(404, monthly ? 'Album not found.' : 'Check-in not found.');
   if (action === 'likes' && ['PUT', 'DELETE'].includes(req.method)) {
     const sql =
       req.method === 'PUT'
@@ -268,10 +385,11 @@ async function route(req, env, ctx) {
     )
       throw new ApiError(429, 'Please try again in a minute.');
   } else throw new ApiError(405, 'Method not allowed.');
-  return db
+  const row = await db
     .prepare(stats + ' WHERE day=?2 AND class=?3')
     .bind(actor, day, group)
     .first();
+  return publicPost(row);
 }
 export default {
   async fetch(req, env, ctx) {
@@ -306,6 +424,7 @@ export default {
     const db = env.DB;
     await db.batch([
       db.prepare('DELETE FROM sessions WHERE expires<=?').bind(Date.now()),
+      db.prepare('DELETE FROM album_media WHERE month IS NULL AND created<?').bind(Date.now() - HOUR),
       db.prepare('DELETE FROM photo_queue WHERE bytes IS NOT NULL AND copied<?').bind(Date.now() - 3600000),
     ]);
     const pending = await db
